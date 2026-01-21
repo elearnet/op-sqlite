@@ -89,3 +89,4 @@ android/c_sources
 # c_sources/
 
 scripts/sqlite-vec-*
+/yarn.lock.bak
