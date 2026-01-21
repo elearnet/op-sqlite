@@ -33,11 +33,17 @@ RCT_EXPORT_MODULE()
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
+  //on bridgeless mode, with interop layer, it provides RCTBridgeProxy instead of RCTCxxBridge
+  NSLog(@"_bridge class: %@", NSStringFromClass([_bridge class]));
   RCTCxxBridge *cxxBridge = (RCTCxxBridge *)_bridge;
+    
+  //NSLog(@"cxxBridge: %@", cxxBridge);
+  //NSLog(@"runtime: %p", cxxBridge.runtime);
+    
   if (cxxBridge == nil) {
     return @false;
   }
-
+    
   auto jsiRuntime = (facebook::jsi::Runtime *)cxxBridge.runtime;
   if (jsiRuntime == nil) {
     return @false;
