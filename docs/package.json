@@ -20,8 +20,8 @@
     "@mdx-js/react": "^3.1.1",
     "clsx": "^2.0.0",
     "prism-react-renderer": "^2.3.0",
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "react": "catalog:current",
+    "react-dom": "catalog:current"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.7.0",

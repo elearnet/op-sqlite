@@ -55,11 +55,11 @@
   },
   "homepage": "https://github.com/OP-Engineering/op-sqlite#readme",
   "devDependencies": {
-    "clang-format": "^1.8.0",
-    "react": "catalog:",
-    "react-native": "catalog:",
-    "react-native-builder-bob": "catalog:dev",
-    "typescript": "catalog:dev"
+    "clang-format": "catalog:current",
+    "react": "catalog:current",
+    "react-native": "catalog:current",
+    "react-native-builder-bob": "catalog:current",
+    "typescript": "catalog:current"
   },
   "peerDependencies": {
     "react": "*",
