@@ -49,7 +49,7 @@ fts5 = false
 rtree = false
 use_sqlite_vec = false
 tokenizers = []
-
+# puts "[OP-SQLITE] op_sqlite_config: \#{op_sqlite_config.inspect}"
 if(op_sqlite_config != nil)
   use_sqlcipher = op_sqlite_config["sqlcipher"] == true
   use_crsqlite = op_sqlite_config["crsqlite"] == true
@@ -93,7 +93,8 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/op-engineering/op-sqlite.git", :tag => "#{s.version}" }
 
   log_message.call("[OP-SQLITE] Configuration found at #{package_json_path}")
-
+  log_message.call("[OP-SQLITE] Configuration #{op_sqlite_config}")
+  
   install_modules_dependencies(s)
   
   # Base source files
