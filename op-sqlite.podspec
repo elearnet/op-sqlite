@@ -11,6 +11,9 @@ package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 app_package = nil
 package_json_path = nil
 
+puts "\n[OP-SQLITE] DEBUG: __dir__ = #{__dir__}"
+puts "[OP-SQLITE] DEBUG: is_user_app = #{is_user_app}"
+
 # When installed on user node_modules lives inside node_modules/@op-engineering/op-sqlite
 # Find the users package.json by searching up through parent directories
 if is_user_app
@@ -37,8 +40,10 @@ else
 end
 
 app_package = JSON.parse(File.read(package_json_path))
-
+puts "[OP-SQLITE] DEBUG: Detected app: #{app_package["name"]} at path: #{package_json_path}"
+ 
 op_sqlite_config = app_package["op-sqlite"]
+puts "[OP-SQLITE] DEBUG: op-sqlite config from JSON: #{op_sqlite_config.inspect}"
 use_sqlcipher = false
 use_crsqlite = false
 use_libsql = false
