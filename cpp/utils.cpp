@@ -270,7 +270,7 @@ void to_batch_arguments(jsi::Runtime &rt, jsi::Array const &tuples,
 }
 
 #ifndef OP_SQLITE_USE_LIBSQL
-BatchResult import_sql_file(sqlite3 *db, std::string path) {
+BatchResult import_sql_file_bak(sqlite3 *db, std::string path) {
   std::string line;
   std::ifstream sqFile(path);
   if (!sqFile.is_open()) {
@@ -299,6 +299,54 @@ BatchResult import_sql_file(sqlite3 *db, std::string path) {
     return {"", affectedRows, commands};
   } catch (std::exception &exc) {
     sqFile.close();
+    opsqlite_execute(db, "ROLLBACK", nullptr);
+    throw exc;
+  }
+}
+
+//same algorithm as, sqlite3 db.sqlite < /path/to/dbInit.sql
+//we loads the entire file into a giant std::string 
+//and just passes it to the native C sqlite3_exec function.
+BatchResult import_sql_file(sqlite3 *db, std::string path) {
+  std::ifstream sqFile(path);
+  if (!sqFile.is_open()) {
+    throw std::runtime_error("Could not open file: " + path);
+  }
+  // Load the entire file into a std::string optimally
+  std::string sql_content((std::istreambuf_iterator<char>(sqFile)),
+                           std::istreambuf_iterator<char>());
+  sqFile.close();
+
+  try {
+    int commands = 1; // Counted as 1 large atomic batch command
+    
+    // Capture total changes before execution
+    int initialChanges = sqlite3_total_changes(db);
+
+    opsqlite_execute(db, "BEGIN EXCLUSIVE TRANSACTION", nullptr);
+
+    char *errmsg = nullptr;
+    // sqlite3_exec processes multi-statement and multiline strings
+    int rc = sqlite3_exec(db, sql_content.c_str(), nullptr, nullptr, &errmsg);
+
+    if (rc != SQLITE_OK) {
+      std::string error_msg = "statement execution error: ";
+      if (errmsg != nullptr) {
+        error_msg += errmsg;
+        sqlite3_free(errmsg);
+      } else {
+        error_msg += "unknown sqlite3 error";
+      }
+      throw std::runtime_error(error_msg);
+    }
+
+    opsqlite_execute(db, "COMMIT", nullptr);
+    
+    // Capture total changes after execution to calculate the exact delta
+    int affectedRows = sqlite3_total_changes(db) - initialChanges;
+    
+    return {"", affectedRows, commands};
+  } catch (std::exception &exc) {
     opsqlite_execute(db, "ROLLBACK", nullptr);
     throw exc;
   }

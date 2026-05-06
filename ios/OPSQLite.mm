@@ -82,9 +82,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
   NSString *crsqlite_bundle_path =
       [[[NSBundle mainBundle] privateFrameworksPath]
           stringByAppendingPathComponent:@"crsqlite.framework"];
-  NSBundle *crsqlite_bundle = [NSBundle bundleWithPath:crsqlite_bundle_path];
-  NSString *crsqlite_path = [crsqlite_bundle pathForResource:@"crsqlite"
-                                                      ofType:@""];
+  //NSBundle *crsqlite_bundle = [NSBundle bundleWithPath:crsqlite_bundle_path];
+  //NSString *crsqlite_path = [crsqlite_bundle pathForResource:@"crsqlite" ofType:@""];
+  NSString *crsqlite_path = [crsqlite_bundle_path stringByAppendingPathComponent:@"crsqlite"];
 #else
   NSString *crsqlite_path = @"";
 #endif
@@ -93,10 +93,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
   NSString *sqlitevec_bundle_path =
       [[[NSBundle mainBundle] privateFrameworksPath]
           stringByAppendingPathComponent:@"sqlitevec.framework"];
-  NSBundle *libsqlitevec_bundle =
-      [NSBundle bundleWithPath:sqlitevec_bundle_path];
-  NSString *sqlite_vec_path = [libsqlitevec_bundle pathForResource:@"sqlitevec"
-                                                            ofType:@""];
+  // NSBundle *libsqlitevec_bundle =
+  //     [NSBundle bundleWithPath:sqlitevec_bundle_path];
+  // NSString *sqlite_vec_path = [libsqlitevec_bundle pathForResource:@"sqlitevec"
+  //                                                           ofType:@""];
+  NSString *sqlite_vec_path = [sqlitevec_bundle_path stringByAppendingPathComponent:@"sqlitevec"];
 #else
   NSString *sqlite_vec_path = @"";
 #endif

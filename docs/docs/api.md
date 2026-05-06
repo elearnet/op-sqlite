@@ -215,7 +215,7 @@ const { rowsAffected, commands } = await db.loadFile(
 );
 ```
 
-## Hooks
+## Hooks 
 
 You can subscribe to changes in your database by using an update hook:
 
