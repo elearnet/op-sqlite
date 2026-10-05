@@ -13,7 +13,7 @@ void install(jsi::Runtime &rt,
              const std::shared_ptr<react::CallInvoker> &invoker,
              const char *base_path, const char *crsqlite_path,
              const char *sqlite_vec_path);
-void invalidate();
+void invalidate(const std::shared_ptr<react::CallInvoker> &invoker = nullptr);
 void expoUpdatesWorkaround(const char *base_path);
 
 } // namespace opsqlite

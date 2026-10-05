@@ -158,7 +158,11 @@ RCT_EXPORT_METHOD(moveAssetsDatabase : (NSDictionary *)args resolve : (
 }
 
 - (void)invalidate {
-  opsqlite::invalidate();
+  // Pass this bridge's CallInvoker to selectively invalidate only the databases
+  // associated with this specific window/runtime. In multi-window environments
+  // (e.g. macOS multi-instances), this ensures closing one window does not invalidate
+  // database connections or disrupt active queries in other running windows.
+  opsqlite::invalidate(_bridge.jsCallInvoker);
 }
 
 + (void)expoUpdatesWorkaround {

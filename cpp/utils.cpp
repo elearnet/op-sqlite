@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sys/stat.h>
 #include <utility>
+#include <stdio.h>
 
 namespace opsqlite {
 
@@ -369,64 +370,82 @@ void log_to_console(jsi::Runtime &runtime, const std::string &message) {
   log.call(runtime, jsi::String::createFromUtf8(runtime, message));
 }
 
-jsi::Value
-promisify(jsi::Runtime &rt, std::shared_ptr<ThreadPool> thread_pool,
-          std::function<std::any()> lambda,
-          std::function<jsi::Value(jsi::Runtime &rt, std::any result)>
-              resolve_callback) {
+jsi::Value promisify(
+    jsi::Runtime &rt, std::shared_ptr<react::CallInvoker> invoker,
+    std::shared_ptr<std::atomic<bool>> is_invalidated,
+    std::shared_ptr<ThreadPool> thread_pool,
+    std::function<std::any()> lambda,
+    std::function<jsi::Value(jsi::Runtime &rt, std::any)>
+        resolve_callback) {
   auto promise_constructor = rt.global().getPropertyAsFunction(rt, "Promise");
 
-  auto executor =
-      HFN3(lambda = std::move(lambda),
-           resolve_callback = std::move(resolve_callback), thread_pool) {
-    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
-    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+  auto executor = jsi::Function::createFromHostFunction(
+      rt, jsi::PropNameID::forAscii(rt, ""), 0,
+      [lambda = std::move(lambda),
+       resolve_callback = std::move(resolve_callback),
+       thread_pool, invoker, is_invalidated](
+          jsi::Runtime &rt, const jsi::Value &that, const jsi::Value *args,
+          size_t count) -> jsi::Value {
+        auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+        auto reject = std::make_shared<jsi::Value>(rt, args[1]);
 
-    auto task = [lambda = lambda, thread_pool,
-                 resolve_callback = resolve_callback,
-                 resolve = std::move(resolve), reject = std::move(reject)]() {
-      try {
-        std::any result = lambda();
+        auto task = [lambda = lambda, thread_pool,
+                     resolve_callback = resolve_callback,
+                     resolve = std::move(resolve), reject = std::move(reject),
+                     invoker, is_invalidated]() {
+          try {
+            std::any result = lambda();
 
-        if (opsqlite::invalidated) {
-          return;
-        }
+            // Check if this database connection was closed/invalidated while the query was running.
+            // If invalidated, abort immediately to prevent calling into a dead or invalidated runtime.
+            if (is_invalidated && is_invalidated->load()) {
+              return;
+            }
 
-        opsqlite::invoker->invokeAsync(
-            [result = std::move(result), resolve = resolve,
-             resolve_callback = resolve_callback](jsi::Runtime &rt) {
-              auto jsi_result = resolve_callback(rt, result);
-              resolve->asObject(rt).asFunction(rt).call(rt, jsi_result);
-            });
-      } catch (std::runtime_error &e) {
-        // On Android RN is broken and does not correctly match
-        // runtime_error to the generic exception We have to
-        // explicitly catch it
-        // https://github.com/facebook/react-native/issues/48027
-        auto what = e.what();
-        opsqlite::invoker->invokeAsync(
-            [what = std::string(what), reject = reject](jsi::Runtime &rt) {
-              auto errorCtr = rt.global().getPropertyAsFunction(rt, "Error");
-              auto error = errorCtr.callAsConstructor(
-                  rt, jsi::String::createFromAscii(rt, what));
-              reject->asObject(rt).asFunction(rt).call(rt, error);
-            });
-      } catch (std::exception &exc) {
-        auto what = exc.what();
-        opsqlite::invoker->invokeAsync(
-            [what = std::string(what), reject = reject](jsi::Runtime &rt) {
-              auto errorCtr = rt.global().getPropertyAsFunction(rt, "Error");
-              auto error = errorCtr.callAsConstructor(
-                  rt, jsi::String::createFromAscii(rt, what));
-              reject->asObject(rt).asFunction(rt).call(rt, error);
-            });
-      }
-    };
+            if (!invoker) {
+              return;
+            }
 
-    thread_pool->queueWork(task);
+            // Dispatch resolution exclusively via this database instance's specific CallInvoker.
+            // This prevents cross-runtime dispatch where one window's query completes on another
+            // window's JS thread, avoiding EXC_BAD_ACCESS during resolve->call().
+            invoker->invokeAsync(
+                [result = std::move(result), resolve = resolve,
+                 resolve_callback = resolve_callback](jsi::Runtime &rt) {
+                  auto jsi_result = resolve_callback(rt, result);
+                  resolve->asObject(rt).asFunction(rt).call(rt, jsi_result);
+                });
+          } catch (std::runtime_error &e) {
+            auto what = e.what();
+            if ((is_invalidated && is_invalidated->load()) || !invoker) {
+              return;
+            }
+            invoker->invokeAsync(
+                [what = std::string(what), reject = reject](jsi::Runtime &rt) {
+                  auto errorCtr = rt.global().getPropertyAsFunction(rt, "Error");
+                  auto error = errorCtr.callAsConstructor(
+                      rt, jsi::String::createFromAscii(rt, what));
+                  reject->asObject(rt).asFunction(rt).call(rt, error);
+                });
+          } catch (std::exception &exc) {
+            auto what = exc.what();
+            if ((is_invalidated && is_invalidated->load()) || !invoker) {
+              return;
+            }
+            invoker->invokeAsync(
+                [what = std::string(what), reject = reject](jsi::Runtime &rt) {
+                  auto errorCtr = rt.global().getPropertyAsFunction(rt, "Error");
+                  auto error = errorCtr.callAsConstructor(
+                      rt, jsi::String::createFromAscii(rt, what));
+                  reject->asObject(rt).asFunction(rt).call(rt, error);
+                });
+          }
+        };
 
-    return jsi::Value(nullptr);
-  });
+        thread_pool->queueWork(task);
+
+        return jsi::Value(nullptr);
+      });
 
   auto promise = promise_constructor.callAsConstructor(rt, executor);
   return promise;

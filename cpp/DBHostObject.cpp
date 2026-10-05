@@ -10,6 +10,7 @@
 #include "utils.hpp"
 #include <iostream>
 #include <utility>
+#include <stdio.h>
 
 namespace opsqlite {
 
@@ -146,9 +147,12 @@ void DBHostObject::auto_register_update_hook() {
 //   \_____\___/|_| |_|___/\__|_|   \__,_|\___|\__\___/|_|
 #ifdef OP_SQLITE_USE_LIBSQL
 // Remote connection constructor
-DBHostObject::DBHostObject(jsi::Runtime &rt, std::string &url,
+DBHostObject::DBHostObject(jsi::Runtime &rt,
+                           std::shared_ptr<react::CallInvoker> invoker,
+                           std::string &url,
                            std::string &auth_token)
-    : db_name(url) {
+    : db_name(url), invoker(invoker),
+      is_invalidated(std::make_shared<std::atomic<bool>>(false)) {
   thread_pool = std::make_shared<ThreadPool>();
   db = opsqlite_libsql_open_remote(url, auth_token);
 
@@ -156,12 +160,15 @@ DBHostObject::DBHostObject(jsi::Runtime &rt, std::string &url,
 }
 
 // Sync connection constructor
-DBHostObject::DBHostObject(jsi::Runtime &rt, std::string &db_name,
+DBHostObject::DBHostObject(jsi::Runtime &rt,
+                           std::shared_ptr<react::CallInvoker> invoker,
+                           std::string &db_name,
                            std::string &path, std::string &url,
                            std::string &auth_token, int sync_interval,
                            bool offline, std::string &encryption_key,
                            std::string &remote_encryption_key)
-    : db_name(db_name) {
+    : db_name(db_name), invoker(invoker),
+      is_invalidated(std::make_shared<std::atomic<bool>>(false)) {
 
   thread_pool = std::make_shared<ThreadPool>();
 
@@ -174,12 +181,15 @@ DBHostObject::DBHostObject(jsi::Runtime &rt, std::string &db_name,
 
 #endif
 
-DBHostObject::DBHostObject(jsi::Runtime &rt, std::string &base_path,
+DBHostObject::DBHostObject(jsi::Runtime &rt,
+                           std::shared_ptr<react::CallInvoker> invoker,
+                           std::string &base_path,
                            std::string &db_name, std::string &path,
                            std::string &crsqlite_path,
                            std::string &sqlite_vec_path,
                            std::string &encryption_key)
-    : base_path(base_path), db_name(db_name) {
+    : base_path(base_path), db_name(db_name), invoker(invoker),
+      is_invalidated(std::make_shared<std::atomic<bool>>(false)) {
   thread_pool = std::make_shared<ThreadPool>();
 
 #ifdef OP_SQLITE_USE_SQLCIPHER
@@ -285,8 +295,10 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
                                               ? to_variant_vec(rt, args[1])
                                               : std::vector<JSVariant>();
 
+    // Pass this instance's invoker and is_invalidated flag so async resolution
+    // runs exclusively on this window's JS thread and aborts if invalidated.
     return promisify(
-        rt, thread_pool,
+        rt, invoker, is_invalidated, thread_pool,
         [this, query, params]() {
           std::vector<std::vector<JSVariant>> results;
 #ifdef OP_SQLITE_USE_LIBSQL
@@ -345,8 +357,10 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
                                         ? to_variant_vec(rt, args[1])
                                         : std::vector<JSVariant>();
 
+    // Pass this instance's invoker and is_invalidated flag so async resolution
+    // runs exclusively on this window's JS thread and aborts if invalidated.
     return promisify(
-        rt, thread_pool,
+        rt, invoker, is_invalidated, thread_pool,
         [this, query, params]() {
 #ifdef OP_SQLITE_USE_LIBSQL
           auto status = opsqlite_libsql_execute(db, query, &params);
@@ -367,8 +381,10 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
                                         ? to_variant_vec(rt, args[1])
                                         : std::vector<JSVariant>();
 
+    // Pass this instance's invoker and is_invalidated flag so async resolution
+    // runs exclusively on this window's JS thread and aborts if invalidated.
     return promisify(
-        rt, thread_pool,
+        rt, invoker, is_invalidated, thread_pool,
         [this, query, params]() {
           std::vector<DumbHostObject> results;
           std::shared_ptr<std::vector<SmartHostObject>> metadata =
@@ -412,8 +428,10 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
     std::vector<BatchArguments> commands;
     to_batch_arguments(rt, batchParams, &commands);
 
+    // Pass this instance's invoker and is_invalidated flag so async resolution
+    // runs exclusively on this window's JS thread and aborts if invalidated.
     return promisify(
-        rt, thread_pool,
+        rt, invoker, is_invalidated, thread_pool,
         [this, commands]() {
 #ifdef OP_SQLITE_USE_LIBSQL
           auto batchResult = opsqlite_libsql_execute_batch(db, &commands);
@@ -455,8 +473,10 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
 
     const std::string sqlFileName = args[0].asString(rt).utf8(rt);
 
+    // Pass this instance's invoker and is_invalidated flag so async resolution
+    // runs exclusively on this window's JS thread and aborts if invalidated.
     return promisify(
-        rt, thread_pool,
+        rt, invoker, is_invalidated, thread_pool,
         [this, sqlFileName]() { return import_sql_file(db, sqlFileName); },
         [](jsi::Runtime &rt, std::any prev) {
           auto result = std::any_cast<BatchResult>(prev);
@@ -590,7 +610,8 @@ void DBHostObject::create_jsi_functions(jsi::Runtime &rt) {
 #endif
     auto preparedStatementHostObject =
         std::make_shared<PreparedStatementHostObject>(db, statement,
-                                                      thread_pool);
+                                                      thread_pool, invoker,
+                                                      is_invalidated);
 
     return jsi::Object::createFromHostObject(rt, preparedStatementHostObject);
   });
@@ -671,6 +692,11 @@ void DBHostObject::invalidate() {
   }
 
   invalidated = true;
+  // Atomically notify any pending or in-flight background tasks for this DB to abort,
+  // preventing callbacks from dispatching into a destroyed runtime/invoker.
+  if (is_invalidated) {
+    is_invalidated->store(true);
+  }
   thread_pool->restartPool();
 #ifdef OP_SQLITE_USE_LIBSQL
   opsqlite_libsql_close(db);

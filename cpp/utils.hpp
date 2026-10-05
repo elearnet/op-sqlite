@@ -10,6 +10,7 @@
 #include <sqlite3.h>
 #endif
 #include <ReactCommon/CallInvoker.h>
+#include <atomic>
 #include <string>
 #include <vector>
 #include "OPThreadPool.h"
@@ -52,7 +53,11 @@ bool file_exists(const std::string &path);
 void log_to_console(jsi::Runtime &rt, const std::string &message);
 
 jsi::Value
-promisify(jsi::Runtime &rt, std::shared_ptr<ThreadPool> thread_pool, std::function<std::any()> lambda,
+promisify(jsi::Runtime &rt,
+          std::shared_ptr<react::CallInvoker> invoker,
+          std::shared_ptr<std::atomic<bool>> is_invalidated,
+          std::shared_ptr<ThreadPool> thread_pool,
+          std::function<std::any()> lambda,
           std::function<jsi::Value(jsi::Runtime &rt, std::any result)>
               resolve_callback);
 

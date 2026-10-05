@@ -3,6 +3,7 @@
 #include "OPThreadPool.h"
 #include "types.hpp"
 #include <ReactCommon/CallInvoker.h>
+#include <atomic>
 #include <jsi/jsi.h>
 #include <set>
 #ifdef OP_SQLITE_USE_LIBSQL
@@ -44,16 +45,22 @@ struct ReactiveQuery {
 class JSI_EXPORT DBHostObject : public jsi::HostObject {
 public:
   // Normal constructor shared between all backends
-  DBHostObject(jsi::Runtime &rt, std::string &base_path, std::string &db_name,
+  DBHostObject(jsi::Runtime &rt,
+               std::shared_ptr<react::CallInvoker> invoker,
+               std::string &base_path, std::string &db_name,
                std::string &path, std::string &crsqlite_path,
                std::string &sqlite_vec_path, std::string &encryption_key);
 
 #ifdef OP_SQLITE_USE_LIBSQL
   // Constructor for remoteOpen, purely for remote databases
-  DBHostObject(jsi::Runtime &rt, std::string &url, std::string &auth_token);
+  DBHostObject(jsi::Runtime &rt,
+               std::shared_ptr<react::CallInvoker> invoker,
+               std::string &url, std::string &auth_token);
 
   // Constructor for a local database with remote sync
-  DBHostObject(jsi::Runtime &rt, std::string &db_name, std::string &path,
+  DBHostObject(jsi::Runtime &rt,
+               std::shared_ptr<react::CallInvoker> invoker,
+               std::string &db_name, std::string &path,
                std::string &url, std::string &auth_token, int sync_interval,
                bool offline, std::string &encryption_key,
                std::string &remote_encryption_key);
@@ -87,6 +94,8 @@ private:
   std::vector<PendingReactiveInvocation> pending_reactive_invocations;
   bool is_update_hook_registered = false;
   bool invalidated = false;
+  std::shared_ptr<react::CallInvoker> invoker;
+  std::shared_ptr<std::atomic<bool>> is_invalidated;
 #ifdef OP_SQLITE_USE_LIBSQL
   DB db;
 #else

@@ -6,6 +6,7 @@
 #endif
 #include "macros.hpp"
 #include "utils.hpp"
+#include <stdio.h>
 
 namespace opsqlite {
 
@@ -31,8 +32,9 @@ jsi::Value PreparedStatementHostObject::get(jsi::Runtime &rt,
       const jsi::Value &js_params = args[0];
       std::vector<JSVariant> params = to_variant_vec(rt, js_params);
 
+      // Dispatches via the parent database's invoker and cancellation flag
       return promisify(
-          rt, _thread_pool,
+          rt, _invoker, _is_invalidated, _thread_pool,
           [this, params]() {
 #ifdef OP_SQLITE_USE_LIBSQL
             opsqlite_libsql_bind_statement(_stmt, &params);
@@ -76,8 +78,9 @@ jsi::Value PreparedStatementHostObject::get(jsi::Runtime &rt,
         throw std::runtime_error("statement has been freed");
       }
 
+      // Dispatches via the parent database's invoker and cancellation flag
       return promisify(
-          rt, _thread_pool,
+          rt, _invoker, _is_invalidated, _thread_pool,
           [this]() {
             std::vector<DumbHostObject> results;
             auto metadata = std::make_shared<std::vector<SmartHostObject>>();
