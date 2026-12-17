@@ -1,10 +1,71 @@
-export type Scalar =
-  | string
-  | number
-  | boolean
-  | null
-  | ArrayBuffer
-  | ArrayBufferView;
+export type Scalar = string | number | boolean | null | ArrayBuffer | ArrayBufferView;
+
+/**
+ * Error thrown (or promise rejection) when SQLite itself fails.
+ *
+ * The result codes are what you should branch on, never the message: extensions
+ * substitute their own strings (FTS5 reports corruption as
+ * `fts5: corruption found reading blob ...`) and a primary code on its own
+ * cannot tell `SQLITE_IOERR_FSYNC` from `SQLITE_IOERR_READ`.
+ *
+ * ```ts
+ * try {
+ *   await db.execute("insert into t values (?)", [1]);
+ * } catch (e) {
+ *   const error = e as SQLiteError;
+ *   if (error.code === 11) {
+ *     // SQLITE_CORRUPT, error.extendedCode tells you which flavor
+ *   }
+ * }
+ * ```
+ *
+ * Both codes are only present on errors coming from SQLite on the sqlite and
+ * sqlcipher backends. Failures raised by op-sqlite itself (a closed database,
+ * bad arguments), the libsql and turso backends -- whose APIs only hand back a
+ * message -- and the web and node builds leave them undefined.
+ */
+export type SQLiteError = Error & {
+  /**
+   * Primary SQLite result code, e.g. `11` for `SQLITE_CORRUPT`.
+   * https://sqlite.org/rescode.html#primary_result_code_list
+   */
+  code?: number;
+  /**
+   * Extended SQLite result code, e.g. `267` for `SQLITE_CORRUPT_VTAB`. Equal to
+   * `code` when SQLite has no more specific code for the failure.
+   * https://sqlite.org/rescode.html#extended_result_code_list
+   */
+  extendedCode?: number;
+};
+
+export interface OpenOptions {
+  /**
+   * The file name of the database to open.
+   */
+  name: string;
+  /**
+   * A directory prefix for the database file.
+   *
+   * When set to `:memory:`, the name is ignored and an in-memory database is opened instead.
+   */
+  location?: string;
+  /**
+   * Encryption key when used against backends that support encryption (sqlcipher or libsql)
+   */
+  encryptionKey?: string;
+  /**
+   * When set to true, database will only try to be opened. If the file does not exist the call will fail and no creation attempt will be made
+   */
+  failOnCreate?: boolean;
+  /**
+   * When set to true, the database is opened in read-only mode and any statement attempting to write to the database
+   * will fail.
+   *
+   * This option is only supported for plain SQLite3 and SQLCipher. When enabling this option with libsql enabled,
+   * opening databases will throw.
+   */
+  readOnly?: boolean;
+}
 
 /**
  * Object returned by SQL Query executions {
@@ -30,6 +91,13 @@ export type QueryResult = {
   metadata?: ColumnMetadata[];
 };
 
+export type RawQueryResult = {
+  insertId?: number;
+  rowsAffected: number;
+  rawRows: Scalar[][];
+  columnNames: string[];
+};
+
 /**
  * Column metadata
  * Describes some information about columns fetched by the query
@@ -50,12 +118,9 @@ export type ColumnMetadata = {
  * If a single query must be executed many times with different arguments, its preferred
  * to declare it a single time, and use an array of array parameters.
  */
-export type SQLBatchTuple =
-  | [string]
-  | [string, Scalar[]]
-  | [string, Scalar[][]];
+export type SQLBatchTuple = [string] | [string, Scalar[]] | [string, Scalar[][]];
 
-export type UpdateHookOperation = 'INSERT' | 'DELETE' | 'UPDATE';
+export type UpdateHookOperation = "INSERT" | "DELETE" | "UPDATE";
 
 /**
  * status: 0 or undefined for correct execution, 1 for error
@@ -75,8 +140,8 @@ export type FileLoadResult = BatchQueryResult & {
 };
 
 export type Transaction = {
-  commit: () => Promise<QueryResult>;
   execute: (query: string, params?: Scalar[]) => Promise<QueryResult>;
+  commit: () => QueryResult;
   rollback: () => QueryResult;
 };
 
@@ -97,24 +162,20 @@ export type PreparedStatement = {
   bind: (params: any[]) => Promise<void>;
   bindSync: (params: any[]) => void;
   execute: () => Promise<QueryResult>;
+  executeSync: () => QueryResult;
 };
 
 export type _InternalDB = {
   close: () => void;
-  delete: (location?: string) => void;
-  attach: (params: {
-    secondaryDbFileName: string;
-    alias: string;
-    location?: string;
-  }) => void;
+  closeAsync?: () => Promise<void>;
+  interrupt: () => void;
+  delete: () => void;
+  attach: (params: { secondaryDbFileName: string; alias: string; location?: string }) => void;
   detach: (alias: string) => void;
   transaction: (fn: (tx: Transaction) => Promise<void>) => Promise<void>;
   executeSync: (query: string, params?: Scalar[]) => QueryResult;
   execute: (query: string, params?: Scalar[]) => Promise<QueryResult>;
-  executeWithHostObjects: (
-    query: string,
-    params?: Scalar[]
-  ) => Promise<QueryResult>;
+  executeWithHostObjects: (query: string, params?: Scalar[]) => Promise<QueryResult>;
   executeBatch: (commands: SQLBatchTuple[]) => Promise<BatchQueryResult>;
   loadFile: (location: string) => Promise<FileLoadResult>;
   updateHook: (
@@ -125,14 +186,14 @@ export type _InternalDB = {
           row?: any;
           rowId: number;
         }) => void)
-      | null
+      | null,
   ) => void;
   commitHook: (callback?: (() => void) | null) => void;
   rollbackHook: (callback?: (() => void) | null) => void;
   prepareStatement: (query: string) => PreparedStatement;
   loadExtension: (path: string, entryPoint?: string) => void;
-  executeRaw: (query: string, params?: Scalar[]) => Promise<any[]>;
-  executeRawSync: (query: string, params?: Scalar[]) => any[];
+  executeRaw: (query: string, params?: Scalar[]) => Promise<RawQueryResult>;
+  executeRawSync: (query: string, params?: Scalar[]) => RawQueryResult;
   getDbPath: (location?: string) => string;
   reactiveExecute: (params: {
     query: string;
@@ -147,16 +208,26 @@ export type _InternalDB = {
   setReservedBytes: (reservedBytes: number) => void;
   getReservedBytes: () => number;
   flushPendingReactiveQueries: () => Promise<void>;
+  /**
+   * Whether the connection has an open transaction (sqlite3_get_autocommit == 0).
+   * Undefined on backends that cannot report it (libsql, web).
+   */
+  inTransaction?: () => boolean;
 };
 
 export type DB = {
   close: () => void;
-  delete: (location?: string) => void;
-  attach: (params: {
-    secondaryDbFileName: string;
-    alias: string;
-    location?: string;
-  }) => void;
+  closeAsync: () => Promise<void>;
+  /**
+   * Aborts any pending database operation on this connection.
+   *
+   * Calls SQLite's native sqlite3_interrupt(). Safe to call from a thread
+   * different from the one running the operation. An interrupted operation
+   * returns SQLITE_INTERRUPT and any in-flight transaction is rolled back.
+   */
+  interrupt: () => void;
+  delete: () => void;
+  attach: (params: { secondaryDbFileName: string; alias: string; location?: string }) => void;
   detach: (alias: string) => void;
   /**
    * Wraps all the executions into a transaction. If an error is thrown it will rollback all of the changes
@@ -215,14 +286,14 @@ export type DB = {
    * @param params
    * @returns
    */
-  executeWithHostObjects: (
-    query: string,
-    params?: Scalar[]
-  ) => Promise<QueryResult>;
+  executeWithHostObjects: (query: string, params?: Scalar[]) => Promise<QueryResult>;
   /**
    * Executes all the queries in the params inside a single transaction
    *
    * It's faster than executing single queries as data is sent to the native side only once
+   *
+   * The BEGIN/COMMIT/ROLLBACK statements that wrap the batch run natively, off the JS
+   * thread, in the same call as the batch itself.
    * @param commands
    * @returns Promise<BatchQueryResult>
    */
@@ -239,7 +310,7 @@ export type DB = {
           row?: any;
           rowId: number;
         }) => void)
-      | null
+      | null,
   ) => void;
   commitHook: (callback?: (() => void) | null) => void;
   rollbackHook: (callback?: (() => void) | null) => void;
@@ -259,15 +330,14 @@ export type DB = {
    */
   loadExtension: (path: string, entryPoint?: string) => void;
   /**
-   * Same as `execute` except the results are not returned in objects but rather in arrays with just the values and not the keys
-   * It will be faster since a lot of repeated work is skipped and only the values you care about are returned
+   * Same as `execute` except the rows are returned in arrays with just the values and not the keys.
+   * The result includes `rawRows` plus `columnNames` so callers can map them when needed.
    */
-  executeRaw: (query: string, params?: Scalar[]) => Promise<any[]>;
+  executeRaw: (query: string, params?: Scalar[]) => Promise<RawQueryResult>;
   /**
    * Same as `executeRaw` but it will block the JS thread and therefore your UI and should be used with caution
-   * It will return an array of arrays with just the values and not the keys
    */
-  executeRawSync: (query: string, params?: Scalar[]) => any[];
+  executeRawSync: (query: string, params?: Scalar[]) => RawQueryResult;
   /**
    * Gets the absolute path to the db file. Useful for debugging on local builds and for attaching the DB from users devices
    */
@@ -312,15 +382,11 @@ export type DBParams = {
 };
 
 export type OPSQLiteProxy = {
-  open: (options: {
-    name: string;
-    location?: string;
-    encryptionKey?: string;
-  }) => _InternalDB;
-  openV2: (options: { path: string; encryptionKey?: string }) => _InternalDB;
+  open: (options: { name: string; location?: string; encryptionKey?: string }) => _InternalDB;
   openRemote: (options: { url: string; authToken: string }) => _InternalDB;
   openSync: (options: DBParams) => _InternalDB;
   isSQLCipher: () => boolean;
   isLibsql: () => boolean;
+  isTurso: () => boolean;
   isIOSEmbedded: () => boolean;
 };

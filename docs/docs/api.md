@@ -16,6 +16,20 @@ export const db = open({
 });
 ```
 
+### Open Async (Web)
+
+On web, opening is async-only and requires OPFS.
+
+```tsx
+import { openAsync } from '@op-engineering/op-sqlite';
+
+export const db = await openAsync({
+  name: 'myDb.sqlite',
+});
+```
+
+On web, `open()` intentionally throws. Use `openAsync()`.
+
 ### SQLCipher Open
 
 If you are using SQLCipher all the methods are the same with the exception of the open method which needs an extra `encryptionKey` to encrypt/decrypt the database.
@@ -30,6 +44,72 @@ export const db = open({
 ```
 
 If you want to read more about securely storing your encryption key, [read this article](https://ospfranco.com/react-native-security-guide/). Again: **DO NOT OPEN MORE THAN ONE CONNECTION PER DATABASE**. Just export one single db connection for your entire application and reuse it everywhere.
+
+### Open Existing Only (failOnCreate)
+
+By default, `open()` creates the database file if it doesn't already exist. Pass `failOnCreate: true` to require the file to already exist; if it doesn't, the call throws instead of creating it. This is supported across all backends (plain SQLite3, SQLCipher, libsql and Turso).
+
+```tsx
+import { open } from '@op-engineering/op-sqlite';
+
+try {
+  const db = open({
+    name: 'myDb.sqlite',
+    failOnCreate: true,
+  });
+} catch (e) {
+  // The database file did not exist and was not created
+}
+```
+
+### Remote and Sync Open (Libsql/Turso)
+
+For remote/sync scenarios, enable either the `libsql` or `turso` backend in your package configuration, then use `openRemote` or `openSync`.
+
+```tsx
+import { openRemote, openSync } from '@op-engineering/op-sqlite';
+
+const remoteDb = openRemote({
+  url: 'url',
+  authToken: 'token',
+});
+
+const syncDb = openSync({
+  name: 'myDb.sqlite',
+  url: 'url',
+  authToken: 'token',
+});
+
+// Force a sync round when needed
+syncDb.sync();
+```
+
+## Close
+
+Closes the current database connection. This is mainly useful before tearing down the runtime, replacing the file on disk, or deleting the database.
+
+```tsx
+const db = open({
+  name: 'myDb.sqlite',
+});
+
+db.close();
+```
+
+On web, use `await db.closeAsync()` instead.
+
+## Delete
+
+Deletes the database file represented by the current connection.
+
+```tsx
+const db = open({
+  name: 'myDb.sqlite',
+});
+
+db.close();
+db.delete();
+```
 
 ## Execute
 
@@ -50,6 +130,34 @@ try {
   console.error('Something went wrong executing SQL commands:', e.message);
 }
 ```
+
+### Web note
+
+On web, `execute()` runs the full SQL string passed to it.
+On native, `execute()` currently runs only the first prepared statement.
+If you need identical behavior across platforms, avoid multi-statement SQL strings.
+
+## Interrupting a Query
+
+On native, `interrupt()` aborts any pending database operation on this connection. It is safe to call from a thread different from the one running the operation. The interrupted query returns `SQLITE_INTERRUPT`; any in-flight transaction is rolled back. This calls SQLite's native [`sqlite3_interrupt()`](https://sqlite.org/c3ref/interrupt.html).
+
+`interrupt()` is not available when op-sqlite is built with the `libsql` or `turso` backend.
+
+```tsx
+const query = db.execute(longRunningQuery);
+
+setTimeout(() => {
+  db.interrupt();
+}, 100);
+
+try {
+  await query;
+} catch (error) {
+  // SQLITE_INTERRUPT
+}
+```
+
+On web, `interrupt()` is not supported.
 
 ### Execute with Host Objects
 
@@ -76,18 +184,50 @@ let results1 = await statement.execute();
 
 await statement.bind(['Carlos']);
 let results2 = await statement.execute();
+
+// Or use the synchronous version of execute
+statement.bindSync(['Pedro']);
+let results3 = statement.executeSync();
 ```
 
 You only pay the price of parsing the query once, and each subsequent execution should be faster.
 
-## Raw execution
+## Execute Raw
 
-If you don't care about the keys you can use a simplified execution that will return an array of scalars. This should be a lot faster than the regular operation since objects with the same keys don’t need to be created.
+If you don't care about object rows you can use a simplified execution that returns row values in arrays plus the corresponding `columnNames`. This avoids creating a JS object per row and is typically faster than `execute()` for large result sets.
+
+### Breaking change notice
+
+Starting on version `17.0.0`, `executeRaw()` and `executeRawSync()` return an object instead of a bare array of rows.
+
+Previous shape:
+
+```tsx
+const rows = await db.executeRaw('SELECT * FROM Users;');
+// rows = [[123, 'Katie']]
+```
+
+Current shape:
+
+```tsx
+const result = await db.executeRaw('SELECT * FROM Users;');
+
+result.rawRows;
+// raw data in array format: [[123, 'Katie']]
+
+result.columnNames;
+// actual column names: ['id', 'name']
+```
+
+`rawRows` contains the raw data in array format, and `columnNames` contains the actual names of the columns. This change also applies to `executeRawSync()`.
 
 ```tsx
 let result = await db.executeRaw('SELECT * FROM Users;');
-// result = [[123, 'Katie', ...]]
+// result.rawRows = [[123, 'Katie', ...]]
+// result.columnNames = ['id', 'name', ...]
 ```
+
+If you need the old bare-array behavior, read from `result.rawRows`.
 
 ### Multiple Statements
 
@@ -109,6 +249,31 @@ You can do sync queries via the `executeSync` functions. Not available in transa
 let res = db.executeSync('SELECT 1');
 ```
 
+On web, sync APIs intentionally throw. Use async methods only.
+
+## Error codes
+
+When SQLite is what failed, the thrown (or rejected) `Error` carries the [result codes](https://sqlite.org/rescode.html) of the call that failed as `code` (primary, e.g. `19` for `SQLITE_CONSTRAINT`) and `extendedCode` (e.g. `1555` for `SQLITE_CONSTRAINT_PRIMARYKEY`). Both are also repeated at the end of the message.
+
+Branch on the codes, never on the message: extensions substitute their own text (FTS5 reports corruption as `fts5: corruption found reading blob ...`), and the primary code on its own cannot tell `SQLITE_IOERR_FSYNC` from `SQLITE_IOERR_READ`.
+
+```tsx
+import { type SQLiteError, open } from '@op-engineering/op-sqlite';
+
+const db = open({ name: 'myDb.sqlite' });
+
+try {
+  await db.execute('INSERT INTO User (id) VALUES (?)', [1]);
+} catch (e) {
+  const error = e as SQLiteError;
+
+  console.log(error.code); // 19  (SQLITE_CONSTRAINT)
+  console.log(error.extendedCode); // 1555 (SQLITE_CONSTRAINT_PRIMARYKEY)
+}
+```
+
+Both properties are `undefined` when the failure did not come from SQLite — a closed database, bad arguments — and on the libsql, Turso, web and node backends, whose APIs only hand back a message.
+
 ## Transactions
 
 Wraps the code inside in a transaction. Any error thrown inside of the transaction body function will ROLLBACK the transaction.
@@ -126,9 +291,9 @@ await db.transaction((tx) => {
   throw new Error('Random Error!');
 
   // You can manually commit or rollback
-  await tx.commit();
+  tx.commit();
   // or
-  await tx.rollback();
+  tx.rollback();
 });
 ```
 
@@ -148,6 +313,8 @@ const res = await db.executeBatch(commands);
 
 console.log(`Batch affected ${result.rowsAffected} rows`);
 ```
+
+The `BEGIN`/`COMMIT`/`ROLLBACK` statements that wrap the batch run natively, in the same background call as the batch itself, so the JS thread stays free while SQLite commits.
 
 In some scenarios, dynamic applications may need to get some metadata information about the returned result set.
 
@@ -215,7 +382,7 @@ const { rowsAffected, commands } = await db.loadFile(
 );
 ```
 
-## Hooks 
+## Hooks
 
 You can subscribe to changes in your database by using an update hook:
 
@@ -354,13 +521,13 @@ Loading runtime extensions is supported. You need compile your extension to the 
         /main
           /jniLibs
             /arm64-v8a
-              libcrsqlite.so
+              libmyextension.so
             /armeabi-v7a
-              libcrsqlite.so
+              libmyextension.so
             /x86
-              libcrsqlite.so
+              libmyextension.so
             /x86_64
-              libcrsqlite.so
+              libmyextension.so
   ```
 
 ### iOS
@@ -376,9 +543,9 @@ Loading runtime extensions is supported. You need compile your extension to the 
   import {open, getDylibPath} from '@op-sqlite/op-engineering';
 
   const db = open(...);
-  let path = "libcrsqlite" // in Android it will be the name of the .so
+  let path = "libmyextension" // in Android it will be the name of the .so
   if (Platform.os == "ios") {
-    path = getDylibPath("io.vlcn.crsqlite", "crsqlite"); // You need to get the bundle name from the .framework/plist.info inside of the .xcframework you created and then the canonical name inside the same plist
+    path = getDylibPath("com.example.myextension", "myextension"); // You need to get the bundle name from the .framework/plist.info inside of the .xcframework you created and then the canonical name inside the same plist
   }
   // Extensions usually have a default entry point to be loaded, if the documentation says nothing, you should assume no entry point change
   db.loadExtension(path);

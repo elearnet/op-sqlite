@@ -1,7 +1,8 @@
-import { open } from './functions';
-import { type DB } from './types';
+import { isTurso, open } from './functions';
+import type { DB } from './types';
 
 type StorageOptions = {
+  name?: string;
   location?: string;
   encryptionKey?: string;
 };
@@ -13,12 +14,18 @@ type StorageOptions = {
 export class Storage {
   private db: DB;
 
-  constructor(options: StorageOptions) {
-    this.db = open({ ...options, name: '__opsqlite_storage.sqlite' });
-    this.db.executeSync('PRAGMA mmap_size=268435456');
-    this.db.executeSync(
-      'CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID'
-    );
+  constructor({
+    name = '__opsqlite_storage.sqlite',
+    ...options
+  }: StorageOptions) {
+    this.db = open({ ...options, name });
+    if (!isTurso()) {
+      this.db.executeSync('PRAGMA mmap_size=268435456');
+    }
+    const createStorageTable = isTurso()
+      ? 'CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY, value TEXT)'
+      : 'CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID';
+    this.db.executeSync(createStorageTable);
   }
 
   async getItem(key: string): Promise<string | undefined> {
@@ -27,7 +34,7 @@ export class Storage {
       [key]
     );
 
-    let value = result.rows[0]?.value;
+    const value = result.rows[0]?.value;
     if (typeof value !== 'undefined' && typeof value !== 'string') {
       throw new Error('Value must be a string or undefined');
     }
@@ -40,7 +47,7 @@ export class Storage {
       [key]
     );
 
-    let value = result.rows[0]?.value;
+    const value = result.rows?.[0]?.value;
     if (typeof value !== 'undefined' && typeof value !== 'string') {
       throw new Error('Value must be a string or undefined');
     }
@@ -89,5 +96,13 @@ export class Storage {
    */
   delete() {
     this.db.delete();
+  }
+
+  async close() {
+    await this.db.closeAsync();
+  }
+
+  closeSync() {
+    this.db.close();
   }
 }

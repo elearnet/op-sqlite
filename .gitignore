@@ -84,9 +84,27 @@ android/gradle/
 !.yarn/sdks
 !.yarn/versions
 
+# Copied out of the app's own c_sources by android/build.gradle
 android/c_sources
-# Android does not generate the sources on its own, leave this in for CI
+# c_sources/ is also a copy (made by the podspec and react-native.config.js). It is
+# tracked, but no build depends on that: they recreate it.
 # c_sources/
 
 scripts/sqlite-vec-*
-/yarn.lock.bak
+# Root-level turso SDK source checkout used by build-turso-binaries.sh — not
+# anchored with a trailing-slash-only pattern, this also matched cpp/turso/
+# (the real, tracked source dir for the turso backend bridge), silently
+# untracking turso_bridge.cpp after it was moved there.
+/turso/
+.tmp/
+
+# SwiftPM (regenerated on every manifest evaluation)
+.build/
+.swiftpm/
+Package.resolved
+# Leftover temp file if `react-native spm scaffold`/`read-podspec.js` gets
+# interrupted mid-run before its own cleanup step
+.spm-scaffold-*
+# Device logs written by scripts/test-ios.sh and scripts/test-android.sh
+example/ios-sim-log.txt
+example/android-logcat.txt

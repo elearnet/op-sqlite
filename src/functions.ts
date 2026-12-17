@@ -1,16 +1,18 @@
-import { NativeModules, Platform } from 'react-native';
-import {
-  type _InternalDB,
-  type _PendingTransaction,
-  type BatchQueryResult,
-  type DB,
-  type DBParams,
-  type OPSQLiteProxy,
-  type QueryResult,
-  type Scalar,
-  type SQLBatchTuple,
-  type Transaction,
-} from './types';
+import { NativeModules, Platform } from "react-native";
+import type {
+  _InternalDB,
+  _PendingTransaction,
+  BatchQueryResult,
+  DB,
+  DBParams,
+  OpenOptions,
+  OPSQLiteProxy,
+  QueryResult,
+  Scalar,
+  SQLBatchTuple,
+  Transaction,
+} from "./types";
+import { rollbackAndRethrow } from "./rollback";
 
 declare global {
   var __OPSQLiteProxy: object | undefined;
@@ -18,23 +20,21 @@ declare global {
 
 if (global.__OPSQLiteProxy == null) {
   if (NativeModules.OPSQLite == null) {
-    throw new Error(
-      'Base module not found. Did you do a pod install/clear the gradle cache?'
-    );
+    throw new Error("Base module not found. Did you do a pod install/clear the gradle cache?");
   }
 
   // Call the synchronous blocking install() function
   const installed = NativeModules.OPSQLite.install();
   if (!installed) {
     throw new Error(
-      `Failed to install op-sqlite: The native OPSQLite Module could not be installed! Looks like something went wrong when installing JSI bindings, check the native logs for more info`
+      `Failed to install op-sqlite: The native OPSQLite Module could not be installed! Looks like something went wrong when installing JSI bindings, check the native logs for more info`,
     );
   }
 
   // Check again if the constructor now exists. If not, throw an error.
   if (global.__OPSQLiteProxy == null) {
     throw new Error(
-      'OPSqlite native object is not available. Something is wrong. Check the native logs for more information.'
+      "OPSqlite native object is not available. Something is wrong. Check the native logs for more information.",
     );
   }
 }
@@ -59,7 +59,7 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
       const tx = lock.queue.shift();
 
       if (!tx) {
-        throw new Error('Could not get a operation on database');
+        throw new Error("Could not get a operation on database");
       }
 
       setImmediate(() => {
@@ -68,29 +68,12 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
     }
   };
 
-  function sanitizeArrayBuffersInArray(
-    params?: any[] | any[][]
-  ): any[] | undefined {
-    if (!params) {
-      return params;
-    }
-
-    return params.map((p) => {
-      if (Array.isArray(p)) {
-        return sanitizeArrayBuffersInArray(p);
-      }
-
-      if (ArrayBuffer.isView(p)) {
-        return p.buffer;
-      }
-
-      return p;
-    });
-  }
+  // Not available on libsql, which has no way to read the autocommit state
+  const inTransaction = db.inTransaction;
 
   // spreading the object does not work with HostObjects (db)
   // We need to manually assign the fields
-  let enhancedDb = {
+  const enhancedDb = {
     delete: db.delete,
     attach: db.attach,
     detach: db.detach,
@@ -105,37 +88,22 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
     setReservedBytes: db.setReservedBytes,
     getReservedBytes: db.getReservedBytes,
     close: db.close,
+    interrupt: db.interrupt,
+    executeSync: db.executeSync,
+    closeAsync: async () => {
+      db.close();
+    },
     flushPendingReactiveQueries: db.flushPendingReactiveQueries,
-    executeBatch: async (
-      commands: SQLBatchTuple[]
-    ): Promise<BatchQueryResult> => {
-      // Do normal for loop and replace in place for performance
-      for (let i = 0; i < commands.length; i++) {
-        // [1] is the params arg
-        if (commands[i]![1]) {
-          commands[i]![1] = sanitizeArrayBuffersInArray(commands[i]![1]) as any;
-        }
-      }
-
+    executeBatch: async (commands: SQLBatchTuple[]): Promise<BatchQueryResult> => {
+      // BEGIN/COMMIT/ROLLBACK run natively around the batch. The lock is still
+      // needed so the batch never starts inside an open transaction()
       async function run() {
         try {
-          enhancedDb.executeSync('BEGIN TRANSACTION;');
-
-          let res = await db.executeBatch(commands as any[]);
-
-          enhancedDb.executeSync('COMMIT;');
+          const res = await db.executeBatch(commands as any[]);
 
           await db.flushPendingReactiveQueries();
 
           return res;
-        } catch (executionError) {
-          try {
-            enhancedDb.executeSync('ROLLBACK;');
-          } catch (rollbackError) {
-            throw rollbackError;
-          }
-
-          throw executionError;
         } finally {
           lock.inProgress = false;
           startNextTransaction();
@@ -153,87 +121,37 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
         startNextTransaction();
       });
     },
-    executeWithHostObjects: async (
-      query: string,
-      params?: Scalar[]
-    ): Promise<QueryResult> => {
-      const sanitizedParams = sanitizeArrayBuffersInArray(params);
-
-      return sanitizedParams
-        ? await db.executeWithHostObjects(query, sanitizedParams as Scalar[])
+    executeWithHostObjects: async (query: string, params?: Scalar[]): Promise<QueryResult> => {
+      return params
+        ? await db.executeWithHostObjects(query, params)
         : await db.executeWithHostObjects(query);
     },
     executeRaw: async (query: string, params?: Scalar[]) => {
-      const sanitizedParams = sanitizeArrayBuffersInArray(params);
-
-      return db.executeRaw(query, sanitizedParams as Scalar[]);
+      return db.executeRaw(query, params as Scalar[]);
     },
     executeRawSync: (query: string, params?: Scalar[]) => {
-      const sanitizedParams = sanitizeArrayBuffersInArray(params);
-      return db.executeRawSync(query, sanitizedParams as Scalar[]);
+      return db.executeRawSync(query, params as Scalar[]);
     },
     // Wrapper for executeRaw, drizzleORM uses this function
     // at some point I changed the API but they did not pin their dependency to a specific version
     // so re-inserting this so it starts working again
     executeRawAsync: async (query: string, params?: Scalar[]) => {
-      const sanitizedParams = sanitizeArrayBuffersInArray(params);
-
-      return db.executeRaw(query, sanitizedParams as Scalar[]);
+      return db.executeRaw(query, params as Scalar[]);
     },
-    executeSync: (query: string, params?: Scalar[]): QueryResult => {
-      let res = params
-        ? db.executeSync(query, sanitizeArrayBuffersInArray(params) as Scalar[])
-        : db.executeSync(query);
-
-      if (!res.rows) {
-        let rows: Record<string, Scalar>[] = [];
-        for (let i = 0; i < (res.rawRows?.length ?? 0); i++) {
-          let row: Record<string, Scalar> = {};
-          let rawRow = res.rawRows![i]!;
-          for (let j = 0; j < res.columnNames!.length; j++) {
-            let columnName = res.columnNames![j]!;
-            let value = rawRow[j]!;
-
-            row[columnName] = value;
-          }
-          rows.push(row);
-        }
-
-        delete res.rawRows;
-
-        res = {
-          ...res,
-          rows,
-        };
-      }
-
-      return res;
-    },
-    executeAsync: async (
-      query: string,
-      params?: Scalar[] | undefined
-    ): Promise<QueryResult> => {
+    executeAsync: async (query: string, params?: Scalar[]): Promise<QueryResult> => {
       return db.execute(query, params);
     },
-    execute: async (
-      query: string,
-      params?: Scalar[] | undefined
-    ): Promise<QueryResult> => {
-      let res = params
-        ? await db.execute(
-            query,
-            sanitizeArrayBuffersInArray(params) as Scalar[]
-          )
-        : await db.execute(query);
+    execute: async (query: string, params?: Scalar[]): Promise<QueryResult> => {
+      let res = params ? await db.execute(query, params) : await db.execute(query);
 
       if (!res.rows) {
-        let rows: Record<string, Scalar>[] = [];
+        const rows: Record<string, Scalar>[] = [];
         for (let i = 0; i < (res.rawRows?.length ?? 0); i++) {
-          let row: Record<string, Scalar> = {};
-          let rawRow = res.rawRows![i]!;
+          const row: Record<string, Scalar> = {};
+          const rawRow = res.rawRows![i]!;
           for (let j = 0; j < res.columnNames!.length; j++) {
-            let columnName = res.columnNames![j]!;
-            let value = rawRow[j]!;
+            const columnName = res.columnNames![j]!;
+            const value = rawRow[j]!;
 
             row[columnName] = value;
           }
@@ -255,21 +173,16 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
 
       return {
         bindSync: (params: Scalar[]) => {
-          const sanitizedParams = sanitizeArrayBuffersInArray(params);
-
-          stmt.bindSync(sanitizedParams!);
+          stmt.bindSync(params);
         },
-        bind: async (params: Scalar[]) => {
-          const sanitizedParams = sanitizeArrayBuffersInArray(params);
-
-          await stmt.bind(sanitizedParams!);
-        },
-        execute: stmt.execute,
+        bind: async (params: Scalar[]) => stmt.bind(params),
+        // async, like bind: a native throw (e.g. database is closed) becomes
+        // a rejection, as it does for db.execute
+        execute: async () => stmt.execute(),
+        executeSync: stmt.executeSync,
       };
     },
-    transaction: async (
-      fn: (tx: Transaction) => Promise<void>
-    ): Promise<void> => {
+    transaction: async (fn: (tx: Transaction) => Promise<void>): Promise<void> => {
       let isFinalized = false;
 
       const execute = async (query: string, params?: Scalar[]) => {
@@ -277,25 +190,27 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
           throw Error(
             `OP-Sqlite Error: Database: ${
               options.name || options.url
-            }. Cannot execute query on finalized transaction`
+            }. Cannot execute query on finalized transaction`,
           );
         }
         return await enhancedDb.execute(query, params);
       };
 
-      const commit = async (): Promise<QueryResult> => {
+      const commit = (): QueryResult => {
         if (isFinalized) {
           throw Error(
             `OP-Sqlite Error: Database: ${
               options.name || options.url
-            }. Cannot execute query on finalized transaction`
+            }. Cannot execute query on finalized transaction`,
           );
         }
-        const result = enhancedDb.executeSync('COMMIT;');
 
-        await db.flushPendingReactiveQueries();
+        const result = enhancedDb.executeSync("COMMIT;");
 
         isFinalized = true;
+
+        void db.flushPendingReactiveQueries();
+
         return result;
       };
 
@@ -304,17 +219,23 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
           throw Error(
             `OP-Sqlite Error: Database: ${
               options.name || options.url
-            }. Cannot execute query on finalized transaction`
+            }. Cannot execute query on finalized transaction`,
           );
         }
-        const result = enhancedDb.executeSync('ROLLBACK;');
+        // SQLite may already have rolled back on its own (e.g. RAISE(ROLLBACK)
+        // caught inside fn), in which case ROLLBACK would throw
+        if (inTransaction?.() === false) {
+          isFinalized = true;
+          return { rowsAffected: 0, rows: [] };
+        }
+        const result = enhancedDb.executeSync("ROLLBACK;");
         isFinalized = true;
         return result;
       };
 
       async function run() {
         try {
-          enhancedDb.executeSync('BEGIN TRANSACTION;');
+          enhancedDb.executeSync("BEGIN TRANSACTION;");
 
           await fn({
             commit,
@@ -327,17 +248,17 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
           }
         } catch (executionError) {
           if (!isFinalized) {
-            try {
-              rollback();
-            } catch (rollbackError) {
-              throw rollbackError;
-            }
+            isFinalized = true;
+            await rollbackAndRethrow(
+              executionError,
+              () => enhancedDb.executeSync("ROLLBACK;"),
+              inTransaction,
+            );
           }
 
           throw executionError;
         } finally {
           lock.inProgress = false;
-          isFinalized = false;
           startNextTransaction();
         }
       }
@@ -359,8 +280,8 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
 }
 
 /**
- * Open a replicating connection via libsql to a turso db
- * libsql needs to be enabled on your package.json
+ * Open a replicating/sync connection.
+ * Requires libsql or turso backend to be enabled in package.json.
  */
 export const openSync = (params: {
   url: string;
@@ -372,8 +293,8 @@ export const openSync = (params: {
   encryptionKey?: string;
   remoteEncryptionKey?: string;
 }): DB => {
-  if (!isLibsql()) {
-    throw new Error('This function is only available for libsql');
+  if (!isLibsql() && !isTurso()) {
+    throw new Error("This function is only available for libsql or turso backends");
   }
 
   const db = OPSQLite.openSync(params);
@@ -383,12 +304,12 @@ export const openSync = (params: {
 };
 
 /**
- * Open a remote connection via libsql to a turso db
- * libsql needs to be enabled on your package.json
+ * Open a remote connection.
+ * Requires libsql or turso backend to be enabled in package.json.
  */
 export const openRemote = (params: { url: string; authToken: string }): DB => {
-  if (!isLibsql()) {
-    throw new Error('This function is only available for libsql');
+  if (!isLibsql() && !isTurso()) {
+    throw new Error("This function is only available for libsql or turso backends");
   }
 
   const db = OPSQLite.openRemote(params);
@@ -401,14 +322,10 @@ export const openRemote = (params: { url: string; authToken: string }): DB => {
  * Open a connection to a local sqlite or sqlcipher database
  * If you want libsql remote or sync connections, use openSync or openRemote
  */
-export const open = (params: {
-  name: string;
-  location?: string;
-  encryptionKey?: string;
-}): DB => {
-  if (params.location?.startsWith('file://')) {
+export const open = (params: OpenOptions): DB => {
+  if (params.location?.startsWith("file://")) {
     console.warn(
-      "[op-sqlite] You are passing a path with 'file://' prefix, it's automatically removed"
+      "[op-sqlite] You are passing a path with 'file://' prefix, it's automatically removed",
     );
     params.location = params.location.substring(7);
   }
@@ -419,12 +336,13 @@ export const open = (params: {
   return enhancedDb;
 };
 
-export function openV2(params: { path: string; encryptionKey?: string }) {
-  const db = OPSQLite.openV2(params);
-  const enhancedDb = enhanceDB(db, params as any);
-
-  return enhancedDb;
-}
+/**
+ * Async wrapper around open().
+ * Useful for cross-platform code that also targets web where openAsync() is required.
+ */
+export const openAsync = async (params: OpenOptions): Promise<DB> => {
+  return open(params);
+};
 
 /**
  * Moves the database from the assets folder to the default path (check the docs) or to a custom path
@@ -461,15 +379,14 @@ export const isLibsql = (): boolean => {
   return OPSQLite.isLibsql();
 };
 
+export const isTurso = (): boolean => {
+  return OPSQLite.isTurso();
+};
+
 export const isIOSEmbedded = (): boolean => {
-  if (Platform.OS !== 'ios') {
+  if (Platform.OS !== "ios") {
     return false;
   }
 
   return OPSQLite.isIOSEmbedded();
 };
-
-/**
- * @deprecated Use `isIOSEmbedded` instead. This alias will be removed in a future release.
- */
-export const isIOSEmbeeded = isIOSEmbedded;

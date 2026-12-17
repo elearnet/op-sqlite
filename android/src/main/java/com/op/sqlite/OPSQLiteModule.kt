@@ -3,8 +3,6 @@ package com.op.sqlite
 import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReactMethod
-import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReadableMap
 import java.io.File
 import java.io.FileOutputStream
@@ -12,12 +10,18 @@ import java.io.InputStream
 import java.io.OutputStream
 import com.facebook.react.util.RNLog;
 
-internal class OPSQLiteModule(context: ReactApplicationContext?) : ReactContextBaseJavaModule(context) {
-    override fun getName(): String {
-        return NAME
-    }
+// A TurboModule (it extends the codegen'd NativeOPSQLiteSpec, and
+// OPSQLitePackage declares it as one) rather than a legacy native module, so
+// React Native still creates it once its legacy module interop is removed.
+internal class OPSQLiteModule(context: ReactApplicationContext) : NativeOPSQLiteSpec(context) {
+    // Handle for THIS generation's liveness flag, returned by install() and
+    // handed back to invalidate(). OPSQLiteModule is recreated per bridge/
+    // generation by OPSQLitePackage, unlike the OPSQLiteBridge singleton it
+    // calls into, so this instance field -- not that singleton -- is what
+    // carries per-generation identity across the JNI boundary.
+    private var generationAliveHandle: Long = 0
 
-    fun getTypedExportedConstants(): MutableMap<String, Any?> {
+    override fun getTypedExportedConstants(): MutableMap<String, Any?> {
         val constants: MutableMap<String, Any?> = HashMap()
         val context = reactApplicationContext
         val dbPath =
@@ -34,14 +38,9 @@ internal class OPSQLiteModule(context: ReactApplicationContext?) : ReactContextB
         return constants
     }
 
-    override fun getConstants(): MutableMap<String, Any?> {
-        return getTypedExportedConstants()
-    }
-
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun install(): Boolean {
+    override fun install(): Boolean {
         return try {
-            OPSQLiteBridge.instance.install(reactApplicationContext)
+            generationAliveHandle = OPSQLiteBridge.instance.install(reactApplicationContext)
             true
         } catch (exception: Exception) {
             Log.e(NAME, "Install exception: $exception")
@@ -49,13 +48,11 @@ internal class OPSQLiteModule(context: ReactApplicationContext?) : ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getDylibPath(bundleId: String, name: String): Boolean {
+    override fun getDylibPath(bundleId: String, resourceName: String): String {
         throw Exception("Do not call getDylibPath on Android")
     }
 
-    @ReactMethod
-    fun moveAssetsDatabase(args: ReadableMap, promise: Promise) {
+    override fun moveAssetsDatabase(args: ReadableMap, promise: Promise) {
         val filename = args.getString("filename")!!
         val path = args.getString("path") ?: "custom"
         val overwrite = if(args.hasKey("overwrite")) { args.getBoolean("overwrite") } else false
@@ -105,7 +102,7 @@ internal class OPSQLiteModule(context: ReactApplicationContext?) : ReactContextB
 
     override fun invalidate() {
         super.invalidate()
-        OPSQLiteBridge.instance.invalidate()
+        OPSQLiteBridge.instance.invalidate(generationAliveHandle)
     }
 
     companion object {
@@ -116,6 +113,6 @@ internal class OPSQLiteModule(context: ReactApplicationContext?) : ReactContextB
             System.loadLibrary("op-sqlite")
         }
 
-        const val NAME = "OPSQLite"
+        const val NAME = NativeOPSQLiteSpec.NAME
     }
 }

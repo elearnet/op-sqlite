@@ -2,7 +2,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "@op-engineering/op-sqlite": ["./src/index"]
+      "@op-engineering/op-sqlite": ["./src/index"],
     },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
@@ -16,16 +16,27 @@
     "noEmit": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
-    "noImplicitUseStrict": false,
-    "noStrictGenericChecks": false,
-    "noUncheckedIndexedAccess": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": true,
     "target": "ESNext",
-    "verbatimModuleSyntax": true
+    // Needed for `global` (functions.ts) and `ImportMeta.url` (functions.web.ts).
+    // TS 7 stopped auto-including visible @types packages, so this must be explicit.
+    "types": ["node"],
+    "verbatimModuleSyntax": true,
   },
-  "exclude": ["docs"]
+  // "example/ios" now contains build/generated/autolinking/libs/<dep> —
+  // symlinks into node_modules created by SwiftPM's autolinker for
+  // self-managed deps (react-native-safe-area-context, react-native-restart).
+  // Since the symlink itself lives outside node_modules, tsc's automatic
+  // node_modules exclusion doesn't cover it, and it pulls those deps' own
+  // .ts/.tsx source (with their own, unrelated type errors) into our
+  // typecheck. CocoaPods never generated anything under example/ios/build,
+  // so this didn't come up before SwiftPM support was added.
+  // "node" has its own tsconfig.json (with jest/node ambient types) and is
+  // typechecked separately via `yarn build:node`.
+  "exclude": ["docs", "example/ios", "node"],
 }

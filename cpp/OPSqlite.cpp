@@ -1,17 +1,17 @@
 #include "OPSqlite.hpp"
-#include "DBHostObject.h"
-#include "DumbHostObject.h"
-#include "OPThreadPool.h"
+#include "OPDatabase.hpp"
+#include "OPDumbHostObject.hpp"
+#include "OPWorkerThread.hpp"
 #ifdef OP_SQLITE_USE_LIBSQL
-#include "libsql/bridge.hpp"
+#include "libsql/OPLibsqlBridge.hpp"
 #else
-#include "bridge.h"
+#include "OPBridge.hpp"
 #endif
-#include "logs.h"
-#include "macros.hpp"
-#include "utils.hpp"
+#include "OPLogs.h"
+#include "OPMacros.hpp"
+#include "OPUtils.hpp"
+#include <functional>
 #include <iostream>
-#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,65 +22,51 @@ namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
 std::string _base_path;
-std::string _crsqlite_path;
 std::string _sqlite_vec_path;
-bool invalidated = false;
-std::shared_ptr<react::CallInvoker> invoker = nullptr;
+std::shared_ptr<react::CallInvoker> invoker;
+std::shared_ptr<std::atomic<bool>> generation_alive;
 
-// Map each CallInvoker (representing a separate JS window/runtime instance)
-// to its vector of active DBHostObjects.
-// This isolates databases per window so closing one window only tears down that window's
-// database connections, leaving other active windows unaffected.
-static std::mutex dbs_mutex;
-static std::unordered_map<facebook::react::CallInvoker*, std::vector<std::shared_ptr<DBHostObject>>> invoker_dbs_map;
-
-// Invalidate databases for a specific CallInvoker (when a single window/bridge is destroyed),
-// or all databases across all windows if invoker_to_invalidate is null (e.g., process termination).
-void invalidate(const std::shared_ptr<react::CallInvoker> &invoker_to_invalidate) {
-  std::vector<std::shared_ptr<DBHostObject>> dbs_to_invalidate;
-  {
-    std::lock_guard<std::mutex> lock(dbs_mutex);
-    if (invoker_to_invalidate != nullptr) {
-      // Selectively remove only the DBs belonging to this closing window's CallInvoker
-      auto it = invoker_dbs_map.find(invoker_to_invalidate.get());
-      if (it != invoker_dbs_map.end()) {
-        dbs_to_invalidate = std::move(it->second);
-        invoker_dbs_map.erase(it);
-      }
-    } else {
-      // Invalidate everything (e.g. app shutdown)
-      for (auto &pair : invoker_dbs_map) {
-        dbs_to_invalidate.insert(dbs_to_invalidate.end(), pair.second.begin(), pair.second.end());
-      }
-      invoker_dbs_map.clear();
-      invalidated = true;
-    }
-  }
-
-  // Invalidate the selected databases outside of the lock to prevent deadlocks
-  for (const auto &db : dbs_to_invalidate) {
-    db->invalidate();
+// Each platform module calls its own invalidate() lifecycle hook when React
+// Native tears down the JS context (CodePush/Hot Reload, or any other
+// runtime teardown) -- OPSQLiteModule.invalidate() on Android, which reaches
+// this function through JNI's clearStateNativeJsi (see
+// android/cpp-adapter.cpp), and -[OPSQLite invalidate] on iOS (see
+// ios/OPSQLite.mm). Each currently open OPDatabase cleans itself up
+// independently -- OPDatabase's own invalidate() (interrupt + drain + close),
+// called from its destructor, already runs whenever the JS runtime destroys it,
+// so there's no registry to walk here. All THIS invalidate() needs to do is
+// mark THIS generation dead so in-flight async work drops its result instead of
+// resolving into whichever runtime replaces it.
+void invalidate(const std::shared_ptr<std::atomic<bool>> &generation_alive) {
+  if (generation_alive != nullptr) {
+    generation_alive->store(false);
   }
 }
 
-void install(jsi::Runtime &rt,
-             const std::shared_ptr<react::CallInvoker> &_invoker,
-             const char *base_path, const char *crsqlite_path,
-             const char *sqlite_vec_path) {
+std::shared_ptr<std::atomic<bool>>
+install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
+        const char *base_path, const char *sqlite_vec_path) {
 
   _base_path = std::string(base_path);
-  _crsqlite_path = std::string(crsqlite_path);
   _sqlite_vec_path = std::string(sqlite_vec_path);
-  opsqlite::invoker = _invoker;
+  opsqlite::invoker = invoker;
 
-  // Capture _invoker into the host function closure so that each DBHostObject created
-  // by this window receives that window's specific CallInvoker and is registered in invoker_dbs_map.
-  auto open = HFN(_invoker) {
+  // Also returned to the caller: DBs opened by this generation shadow-copy
+  // the global at construction time (see OPDatabase.hpp), while
+  // invalidate() needs the shared_ptr handed back directly so it flips THIS
+  // generation's flag even if a newer, overlapping generation's install()
+  // has already reassigned the global.
+  auto local_generation_alive = std::make_shared<std::atomic<bool>>(true);
+  opsqlite::generation_alive = local_generation_alive;
+
+  auto open = HFN0 {
     jsi::Object options = args[0].asObject(rt);
     std::string name = options.getProperty(rt, "name").asString(rt).utf8(rt);
     std::string path = std::string(_base_path);
     std::string location;
     std::string encryption_key;
+    bool readOnly = false;
+    bool failOnCreate = false;
 
     if (options.hasProperty(rt, "location")) {
       location = options.getProperty(rt, "location").asString(rt).utf8(rt);
@@ -89,6 +75,14 @@ void install(jsi::Runtime &rt,
     if (options.hasProperty(rt, "encryptionKey")) {
       encryption_key =
           options.getProperty(rt, "encryptionKey").asString(rt).utf8(rt);
+    }
+
+    if (options.hasProperty(rt, "readOnly")) {
+      readOnly = options.getProperty(rt, "readOnly").asBool();
+    }
+
+    if (options.hasProperty(rt, "failOnCreate")) {
+      failOnCreate = options.getProperty(rt, "failOnCreate").asBool();
     }
 
     if (!location.empty()) {
@@ -101,13 +95,16 @@ void install(jsi::Runtime &rt,
       }
     }
 
-    std::shared_ptr<DBHostObject> db = std::make_shared<DBHostObject>(
-        rt, _invoker, path, name, path, _crsqlite_path, _sqlite_vec_path, encryption_key);
-    {
-      std::lock_guard<std::mutex> lock(dbs_mutex);
-      invoker_dbs_map[_invoker.get()].emplace_back(db);
+    jsi::Object js_db(rt);
+    try {
+      std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
+          rt, js_db, path, name, path, readOnly, failOnCreate, encryption_key);
+      js_db.setNativeState(rt, db);
+    } catch (const SQLiteError &e) {
+      throw_js_error(rt, e);
     }
-    return jsi::Object::createFromHostObject(rt, db);
+
+    return js_db;
   });
 
   auto is_sqlcipher = HFN(=) {
@@ -134,8 +131,16 @@ void install(jsi::Runtime &rt,
 #endif
   });
 
-#ifdef OP_SQLITE_USE_LIBSQL
-  auto open_remote = HFN(_invoker) {
+  auto is_turso = HFN(=) {
+#ifdef OP_SQLITE_USE_TURSO
+    return true;
+#else
+    return false;
+#endif
+  });
+
+#if defined(OP_SQLITE_USE_LIBSQL) || defined(OP_SQLITE_USE_TURSO)
+  auto open_remote = HFN(=) {
     jsi::Object options = args[0].asObject(rt);
 
     std::string url = options.getProperty(rt, "url").asString(rt).utf8(rt);
@@ -143,18 +148,21 @@ void install(jsi::Runtime &rt,
     std::string auth_token =
         options.getProperty(rt, "authToken").asString(rt).utf8(rt);
 
-    std::shared_ptr<DBHostObject> db =
-        std::make_shared<DBHostObject>(rt, _invoker, url, auth_token);
+    jsi::Object js_db(rt);
+#ifdef OP_SQLITE_USE_LIBSQL
+    std::shared_ptr<OPDatabase> db =
+        std::make_shared<OPDatabase>(rt, js_db, url, auth_token);
+#else
+    std::string path = std::string(_base_path);
+    std::shared_ptr<OPDatabase> db =
+        std::make_shared<OPDatabase>(rt, js_db, url, auth_token, path);
+#endif
 
-    {
-      std::lock_guard<std::mutex> lock(dbs_mutex);
-      invoker_dbs_map[_invoker.get()].emplace_back(db);
-    }
-
-    return jsi::Object::createFromHostObject(rt, db);
+    js_db.setNativeState(rt, db);
+    return js_db;
   });
 
-  auto open_sync = HFN(_invoker) {
+  auto open_sync = HFN(=) {
     jsi::Object options = args[0].asObject(rt);
     std::string name = options.getProperty(rt, "name").asString(rt).utf8(rt);
     std::string path = std::string(_base_path);
@@ -199,14 +207,21 @@ void install(jsi::Runtime &rt,
       }
     }
 
-    std::shared_ptr<DBHostObject> db = std::make_shared<DBHostObject>(
-        rt, _invoker, name, path, url, auth_token, sync_interval, offline, encryption_key,
-        remote_encryption_key);
-    {
-      std::lock_guard<std::mutex> lock(dbs_mutex);
-      invoker_dbs_map[_invoker.get()].emplace_back(db);
-    }
-    return jsi::Object::createFromHostObject(rt, db);
+    jsi::Object js_db(rt);
+#ifdef OP_SQLITE_USE_LIBSQL
+    std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
+        rt, js_db, name, path, url, auth_token, sync_interval, offline,
+        encryption_key, remote_encryption_key);
+#else
+    (void)sync_interval;
+    (void)offline;
+
+    std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
+        rt, js_db, name, path, url, auth_token, remote_encryption_key);
+#endif
+
+    js_db.setNativeState(rt, db);
+    return js_db;
   });
 #endif
 
@@ -214,13 +229,16 @@ void install(jsi::Runtime &rt,
   module.setProperty(rt, "open", std::move(open));
   module.setProperty(rt, "isSQLCipher", std::move(is_sqlcipher));
   module.setProperty(rt, "isLibsql", std::move(is_libsql));
+  module.setProperty(rt, "isTurso", std::move(is_turso));
   module.setProperty(rt, "isIOSEmbedded", std::move(is_ios_embedded));
-#ifdef OP_SQLITE_USE_LIBSQL
+#if defined(OP_SQLITE_USE_LIBSQL) || defined(OP_SQLITE_USE_TURSO)
   module.setProperty(rt, "openRemote", std::move(open_remote));
   module.setProperty(rt, "openSync", std::move(open_sync));
 #endif
 
   rt.global().setProperty(rt, "__OPSQLiteProxy", std::move(module));
+
+  return local_generation_alive;
 }
 
 void expoUpdatesWorkaround(const char *base_path) {
@@ -228,7 +246,7 @@ void expoUpdatesWorkaround(const char *base_path) {
   std::string path = std::string(base_path);
   // Open a DB before anything else so that expo-updates does not mess up the
   // configuration
-  opsqlite_libsql_open("__dummy", path, "");
+  opsqlite_libsql_open("__dummy", path, false);
 #endif
 }
 

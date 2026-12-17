@@ -6,7 +6,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -14,14 +14,11 @@ jobs:
       - name: Typecheck files
         run: yarn typecheck
 
-  test-ios:
+  ios:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Xcode Select
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+        uses: actions/checkout@v5
 
       - name: Turn off addons
         run: |
@@ -30,40 +27,28 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: install bundler dependencies
-        run: |
-          cd example
-          bundle install
-
-      - name: Cache cocoapods
-        id: cocoapods-cache
-        uses: actions/cache@v4
+      - name: Cache SwiftPM artifacts
+        uses: actions/cache@v6
         with:
-          path: |
-            **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock') }}
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-spm-artifacts-${{ hashFiles('example/node_modules/react-native/package.json') }}
           restore-keys: |
-            ${{ runner.os }}-cocoapods-
+            ${{ runner.os }}-spm-artifacts-
 
-      - name: Install cocoapods
+      - name: Set up SwiftPM
         run: |
           cd example/ios
-          bundle exec pod install
-        env:
-          NO_FLIPPER: 1
+          npx react-native spm update --yes
 
       - name: run tests
         run: |
           ./scripts/test-ios.sh
 
-  test-ios-embedded:
+  ios-embedded:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Xcode Select
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+        uses: actions/checkout@v5
 
       - name: Turn on ios embedded
         run: |
@@ -72,40 +57,28 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: install bundler dependencies
-        run: |
-          cd example
-          bundle install
-
-      - name: Cache cocoapods
-        id: cocoapods-cache
+      - name: Cache SwiftPM artifacts
         uses: actions/cache@v4
         with:
-          path: |
-            **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock') }}
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-spm-artifacts-${{ hashFiles('example/node_modules/react-native/package.json') }}
           restore-keys: |
-            ${{ runner.os }}-cocoapods-
+            ${{ runner.os }}-spm-artifacts-
 
-      - name: Install cocoapods
+      - name: Set up SwiftPM
         run: |
           cd example/ios
-          bundle exec pod install
-        env:
-          NO_FLIPPER: 1
+          npx react-native spm update --yes
 
       - name: run tests
         run: |
           ./scripts/test-ios.sh
 
-  test-ios-sqlcipher:
+  ios-sqlcipher:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Xcode Select
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+        uses: actions/checkout@v5
 
       - name: Turn on SQLCipher
         run: |
@@ -114,96 +87,75 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: install bundler dependencies
-        run: |
-          cd example
-          bundle install
-
-      - name: Cache cocoapods
-        id: cocoapods-cache
+      - name: Cache SwiftPM artifacts
         uses: actions/cache@v4
         with:
-          path: |
-            **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock') }}
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-spm-artifacts-${{ hashFiles('example/node_modules/react-native/package.json') }}
           restore-keys: |
-            ${{ runner.os }}-cocoapods-
+            ${{ runner.os }}-spm-artifacts-
 
-      - name: Install cocoapods
+      - name: Set up SwiftPM
         run: |
           cd example/ios
-          bundle exec pod install
-        env:
-          NO_FLIPPER: 1
+          npx react-native spm update --yes
 
       - name: run tests
         run: |
           ./scripts/test-ios.sh
 
-  test-ios-libsql:
+  ios-libsql:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Xcode Select
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
-
-      - name: Turn on SQLCipher
+      - name: Turn on libsql
         run: |
           node ./scripts/turnOnLibsql.js
 
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: install bundler dependencies
-        run: |
-          cd example
-          bundle install
-
-      - name: Cache cocoapods
-        id: cocoapods-cache
+      - name: Cache SwiftPM artifacts
         uses: actions/cache@v4
         with:
-          path: |
-            **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock') }}
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-spm-artifacts-${{ hashFiles('example/node_modules/react-native/package.json') }}
           restore-keys: |
-            ${{ runner.os }}-cocoapods-
+            ${{ runner.os }}-spm-artifacts-
 
-      - name: Install cocoapods
+      - name: Set up SwiftPM
         run: |
           cd example/ios
-          bundle exec pod install
-        env:
-          NO_FLIPPER: 1
+          npx react-native spm update --yes
 
       - name: run tests
         run: |
           ./scripts/test-ios.sh
 
-  test-android:
+  android:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
-      - name: Free Disk Space (Ubuntu)
-        uses: insightsengineering/disk-space-reclaimer@v1
-        with:
-          # this might remove tools that are actually needed,
-          # if set to "true" but frees about 6 GB
-          tools-cache: false
+      # - name: Free Disk Space (Ubuntu)
+      #   uses: insightsengineering/disk-space-reclaimer@v1
+      #   with:
+      #     # this might remove tools that are actually needed,
+      #     # if set to "true" but frees about 6 GB
+      #     tools-cache: false
 
-          # all of these default to true, but feel free to set to
-          # "false" if necessary for your workflow
-          android: false
-          dotnet: true
-          haskell: true
-          large-packages: true
-          swap-storage: true
-          docker-images: true
+      #     # all of these default to true, but feel free to set to
+      #     # "false" if necessary for your workflow
+      #     android: false
+      #     dotnet: true
+      #     haskell: true
+      #     large-packages: true
+      #     swap-storage: true
+      #     docker-images: true
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Turn off addons
         run: |
@@ -236,15 +188,15 @@ jobs:
       #       ~/.android/adb*
       #     key: avd-29
 
-      - name: create AVD and generate snapshot for caching
-        # if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
+      # - name: create AVD and generate snapshot for caching
+      #   # if: steps.avd-cache.outputs.cache-hit != 'true'
+      #   uses: reactivecircus/android-emulator-runner@v2
+      #   with:
+      #     api-level: 29
+      #     force-avd-creation: false
+      #     emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+      #     disable-animations: false
+      #     script: echo "Generated AVD snapshot for caching."
 
       - name: Give execute permissions to script
         run: chmod +x ./scripts/test-android.sh
@@ -259,27 +211,35 @@ jobs:
           script: |
             ./scripts/test-android.sh
 
-  test-android-sqlcipher:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Free Disk Space (Ubuntu)
-        uses: insightsengineering/disk-space-reclaimer@v1
+      - name: Upload Android diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          # this might remove tools that are actually needed,
-          # if set to "true" but frees about 6 GB
-          tools-cache: false
+          name: android-logcat-${{ github.job }}
+          path: example/android-logcat.txt
+          if-no-files-found: ignore
 
-          # all of these default to true, but feel free to set to
-          # "false" if necessary for your workflow
-          android: false
-          dotnet: true
-          haskell: true
-          large-packages: true
-          swap-storage: true
-          docker-images: true
+  android-sqlcipher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # - name: Free Disk Space (Ubuntu)
+      #   uses: insightsengineering/disk-space-reclaimer@v1
+      #   with:
+      #     # this might remove tools that are actually needed,
+      #     # if set to "true" but frees about 6 GB
+      #     tools-cache: false
+
+      #     # all of these default to true, but feel free to set to
+      #     # "false" if necessary for your workflow
+      #     android: false
+      #     dotnet: true
+      #     haskell: true
+      #     large-packages: true
+      #     swap-storage: true
+      #     docker-images: true
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Turn on SQLCipher
         run: |
@@ -337,12 +297,21 @@ jobs:
             adb shell input keyevent 82
             ./scripts/test-android.sh
 
-  test-android-libsql:
+      - name: Upload Android diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-logcat-${{ github.job }}
+          path: example/android-logcat.txt
+          if-no-files-found: ignore
+
+  android-libsql:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       TURBO_CACHE_DIR: .turbo/android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - run: node ./scripts/turnOnLibsql.js
 
@@ -387,3 +356,99 @@ jobs:
             adb wait-for-device
             adb shell input keyevent 82
             ./scripts/test-android.sh
+
+      - name: Upload Android diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-logcat-${{ github.job }}
+          path: example/android-logcat.txt
+          if-no-files-found: ignore
+
+  ios-turso:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Turn on Turso
+        run: |
+          node ./scripts/turnOnTurso.js
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Cache SwiftPM artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-spm-artifacts-${{ hashFiles('example/node_modules/react-native/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-artifacts-
+
+      - name: Set up SwiftPM
+        run: |
+          cd example/ios
+          npx react-native spm update --yes
+
+      - name: run tests
+        run: |
+          ./scripts/test-ios.sh
+
+  android-turso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: node ./scripts/turnOnTurso.js
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Install JDK
+        uses: actions/setup-java@v3
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: Finalize Android SDK
+        run: |
+          /bin/bash -c "yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-${{ hashFiles('example/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Give execute permissions to script
+        run: chmod +x ./scripts/test-android.sh
+
+      - name: run tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          emulator-options: -no-window -no-boot-anim -no-audio -no-snapshot-load
+          script: |
+            adb wait-for-device
+            adb shell input keyevent 82
+            ./scripts/test-android.sh
+
+      - name: Upload Android diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-logcat-${{ github.job }}
+          path: example/android-logcat.txt
+          if-no-files-found: ignore

@@ -17,17 +17,44 @@ npx expo install @op-engineering/op-sqlite
 npx expo prebuild --clean
 ```
 
-This package only runs on `iOS`, `Android` and `macOS`.
+This package runs on `iOS`, `Android`, `macOS` and `web`.
+
+## Web requirements
+
+Web support is async-only and uses the sqlite wasm worker API with OPFS persistence.
+
+`@sqlite.org/sqlite-wasm` is an optional dependency. You only need to install it if you use op-sqlite on web.
+
+```bash
+yarn add @sqlite.org/sqlite-wasm
+```
+
+If your app does not target web, you do not need to install this package.
+
+Required runtime behavior on web:
+
+- Use `openAsync()` to open the database.
+- Use async DB methods such as `execute()` and `closeAsync()`.
+- Synchronous APIs (for example `open()` and `executeSync()`) intentionally throw on web.
+- SQLCipher, libsql and turso are not supported on web. As well as loading extensions.
+- OPFS is required for the web backend. If OPFS is unavailable, `openAsync()` throws.
+
+Required response headers (for worker/OPFS setup):
+
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Embedder-Policy: require-corp`
 
 # Configuration
 
 SQLite is very customizable on compilation level. op-sqlite also allows you add extensions or even change the base implementation. You can do this by adding the following to your `package.json`:
 
 > [!IMPORTANT]
-> When using a monorepo, be sure to add the "op-sqlite" config to the monorepo root `package.json` file.
-> This is necessary because the `node_modules/@op-engineering/op-sqlite/op-sqlite.podspec` will search for first the `package.json` file in a parent directory.
-> Alternative, you may be able to solve this by blocking this package from being hoisted to the root `node_modules`.
-> Check your ios/Podfile.lock to see where it's being installed.
+> In a monorepo, put the "op-sqlite" config in your app's `package.json` (the folder above `ios/` and `android/`). Android reads only that file.
+> On iOS (CocoaPods and SwiftPM), if the app's `package.json` has no "op-sqlite" key, the build falls back to the first `package.json` above the installed package, usually the monorepo root. A config kept only in the root therefore applies to iOS but not to Android. If both have one, the app's is used and the two are not merged.
+> `pod install` prints which file it used (`[OP-SQLITE] Configuration found at ...`). SwiftPM prints `[OP-SQLITE] SPM configuration found at ...`, but only when it evaluates the manifest rather than reusing its cache.
+
+> [!WARNING]
+> SwiftPM caches the evaluated manifest and doesn't notice changes to `package.json`, so with SwiftPM a config change can silently have no effect, even after a clean build. After changing the "op-sqlite" config, run `rm -rf ~/Library/Caches/org.swift.swiftpm/manifests` and do a clean build.
 
 ```json
 {
@@ -35,13 +62,13 @@ SQLite is very customizable on compilation level. op-sqlite also allows you add 
   // All the keys are optional, see the usage below
   "op-sqlite": {
     "sqlcipher": false
-    // "crsqlite": false,
     // "performanceMode": true,
     // "iosSqlite": false,
     // "sqliteFlags": "-DSQLITE_DQS=0 -DSQLITE_MY_FLAG=1",
     // "fts5": true,
     // "rtree": true,
     // "libsql": true,
+    // "turso": true,
     // "sqliteVec": true,
     // "tokenizers": ["simple_tokenizer"]
   }
@@ -51,14 +78,14 @@ SQLite is very customizable on compilation level. op-sqlite also allows you add 
 All keys are optional, only turn on the features you want:
 
 - `sqlcipher` allows to change the base sqlite implementation to [sqlcipher](https://www.zetetic.net/sqlcipher/), which encrypts all the database data with minimal overhead. You will still need to keep your encryption key secure. Read more about security in React Native [here](https://ospfranco.com/react-native-security-guide/).
-- `crsqlite` is an extension that allows replication to a server backed sqlite database copy. [Repo here](https://github.com/vlcn-io/cr-sqlite).
 - `performanceMode` turns on certain compilation flags that make sqlite speedier at the cost of disabling some features. You should almost always turn this on, but test your app thoroughly.
 - `iosSqlite` uses the embedded iOS version from sqlite, which saves disk space but may use an older version and cannot load extensions as Apple disables it due to security concerns. On Android SQLite is always compiled from source as each vendor messes with sqlite or uses outdated versions.
-- `sqliteFlags` allows you to pass your own compilation flags to further disable/enable features and extensions. It follows the C flag format: `-D[YOUR_FLAG]=[YOUR_VALUE]`. If you are running large queries on large databases sometimes on Android devices you might get a IO exception. You can disable temporary files by using adding the `"-DSQLITE_TEMP_STORE=2"` flag.
+- `sqliteFlags` allows you to pass your own compilation flags to further disable/enable features and extensions. It follows the C flag format: `-D[YOUR_FLAG]=[YOUR_VALUE]`. If you are running large queries on large databases sometimes on Android devices you might get a IO exception. You can disable temporary files by using adding the `"-DSQLITE_TEMP_STORE=2"` flag. Flags listed here are applied AFTER the library defaults (including those added by `performanceMode`), so they override any default with the same name on both iOS and Android. For example, setting `"sqliteFlags": "-DSQLITE_DQS=3"` re-enables double-quoted string literals even when `performanceMode` is on.
 - `fts5` enables the full [text search extension](https://www.sqlite.org/fts5.html).
 - `tokenizers` allows you to write your own C tokenizers. Read more in the corresponding section in this documentation.
 - `rtree` enables the [rtree extension](https://www.sqlite.org/rtree.html)
 - `sqliteVec` enables [sqlite-vec](https://github.com/asg017/sqlite-vec), an extension for RAG embeddings
+- `turso` switches the backend to Turso SDK kit and enables `openRemote`, `openSync` and `sync` APIs for remote/sync workflows.
 
 Some combination of features are not allowed. For example `sqlcipher` and `iosSqlite` since they are fundamentally different sources. In this cases you will get an error while doing a pod install or during the Android build.
 
@@ -166,3 +193,7 @@ pre_install do |installer|
 	end
 end
 ```
+
+## NodeJS support
+
+It's impossible to run a React Native JSI module in Node. However, the library does provide a NodeJS compatible façade with the same API as the RN version. The idea is to enable you to write simple Jest tests that test your queries, NOT to prove the correctness of the library. The NodeJS façade is a convenience and it's not meant for production usage. If you find any issues please report them with a reproducible example.module. 
