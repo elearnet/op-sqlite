@@ -26,6 +26,7 @@ typedef std::function<void(std::string dbName)> RollbackCallback;
 // shared by every subsequent open() call instead of being threaded through
 // as a parameter.
 extern std::string _sqlite_vec_path;
+extern std::string _graphqlite_path;
 
 std::string opsqlite_get_db_path(std::string const &db_name,
                                  std::string const &location);
@@ -104,5 +105,7 @@ BridgeResult opsqlite_execute_prepared_statement(
 
 void opsqlite_load_extension(sqlite3 *db, std::string &path,
                              std::string &entry_point);
+
+void opsqlite_load_graphqlite(sqlite3 *db);
 
 } // namespace opsqlite

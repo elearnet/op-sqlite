@@ -753,6 +753,23 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
     return {};
   }));
 
+  js_object.setProperty(rt, "loadGraphqlite", HFN(this) {
+    throw_if_closed("loadGraphqlite");
+
+#if defined(OP_SQLITE_USE_LIBSQL) || defined(OP_SQLITE_USE_TURSO)
+    throw std::runtime_error(
+        "[op-sqlite] graphqlite is not supported with libsql or turso backends");
+#else
+    try {
+      opsqlite_load_graphqlite(db);
+    } catch (const SQLiteError &e) {
+      throw_js_error(rt, e);
+    }
+#endif
+
+    return {};
+  }));
+
   js_object.setProperty(rt, "reactiveExecute", HFN(this) {
     throw_if_closed("reactiveExecute");
 

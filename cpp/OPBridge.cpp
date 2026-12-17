@@ -929,6 +929,33 @@ void opsqlite_load_extension(sqlite3 *db, std::string &path,
 #endif
 }
 
+void opsqlite_load_graphqlite(sqlite3 *db) {
+#if !defined(OP_SQLITE_USE_GRAPHQLITE)
+  (void)db;
+  throw build_error(
+      "could not load graphqlite",
+      "graphqlite is not enabled in package.json (set \"graphqlite\": true under \"op-sqlite\")",
+      SQLITE_ERROR, SQLITE_ERROR);
+#elif defined(OP_SQLITE_USE_PHONE_VERSION)
+  (void)db;
+  throw build_error(
+      "could not load graphqlite",
+      "Embedded version of SQLite does not support loading extensions",
+      SQLITE_ERROR, SQLITE_ERROR);
+#else
+  if (_graphqlite_path.empty()) {
+    throw build_error(
+        "could not load graphqlite",
+        "graphqlite extension path is empty (ensure op-sqlite install() ran)",
+        SQLITE_ERROR, SQLITE_ERROR);
+  }
+
+  std::string path = _graphqlite_path;
+  std::string entry_point = "sqlite3_graphqlite_init";
+  opsqlite_load_extension(db, path, entry_point);
+#endif
+}
+
 BatchResult
 opsqlite_execute_batch(sqlite3 *db,
                        const std::vector<BatchArguments> *commands) {

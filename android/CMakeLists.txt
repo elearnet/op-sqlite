@@ -85,6 +85,12 @@ if (USE_SQLITE_VEC)
   )
 endif()
 
+if (USE_GRAPHQLITE)
+  add_definitions(
+    -DOP_SQLITE_USE_GRAPHQLITE=1
+  )
+endif()
+
 find_package(ReactAndroid REQUIRED CONFIG)
 find_package(fbjni REQUIRED CONFIG)
 find_library(LOG_LIB log)

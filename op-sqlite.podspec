@@ -64,6 +64,7 @@ sqlite_flags = ""
 fts5 = false
 rtree = false
 use_sqlite_vec = false
+use_graphqlite = false
 tokenizers = []
 
 if(op_sqlite_config != nil)
@@ -76,6 +77,7 @@ if(op_sqlite_config != nil)
   fts5 = op_sqlite_config["fts5"] == true
   rtree = op_sqlite_config["rtree"] == true
   use_sqlite_vec = op_sqlite_config["sqliteVec"] == true
+  use_graphqlite = op_sqlite_config["graphqlite"] == true
   tokenizers = op_sqlite_config["tokenizers"] || []
 end
 
@@ -91,6 +93,10 @@ if phone_version then
   if use_sqlite_vec then
     raise "sqlite-vec is not supported with phone version. It cannot load extensions."
   end
+
+  if use_graphqlite then
+    raise "graphqlite is not supported with phone version. It cannot load extensions."
+  end
 end
 
 if use_libsql and use_sqlite_vec then
@@ -99,6 +105,14 @@ end
 
 if use_turso and use_sqlite_vec then
   raise "You cannot use sqlite-vec with turso backend."
+end
+
+if use_libsql and use_graphqlite then
+  raise "You cannot use graphqlite with libsql."
+end
+
+if use_turso and use_graphqlite then
+  raise "You cannot use graphqlite with turso backend."
 end
 
 if use_turso and use_libsql then
@@ -191,6 +205,10 @@ Pod::Spec.new do |s|
     exclude_files += ["ios/sqlitevec.xcframework/**/*"]
   end
 
+  if !use_graphqlite then
+    exclude_files += ["ios/graphqlite.xcframework/**/*"]
+  end
+
   other_cflags = '$(inherited) -DSQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION=1 -DHAVE_USLEEP=1 -DSQLITE_ENABLE_LOCKING_STYLE=0'
   optimizedCflags = ' -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_LIKE_DOESNT_MATCH_BLOBS=1 -DSQLITE_MAX_EXPR_DEPTH=0 -DSQLITE_OMIT_DEPRECATED=1 -DSQLITE_OMIT_PROGRESS_CALLBACK=1 -DSQLITE_OMIT_SHARED_CACHE=1 -DSQLITE_USE_ALLOCA=1 -DSQLITE_STRICT_SUBTYPE=1 -DSQLITE_THREADSAFE=2'
   frameworks = []
@@ -219,6 +237,12 @@ Pod::Spec.new do |s|
     log_message.call("[OP-SQLITE] using Sqlite Vec ↗️")
     xcconfig[:GCC_PREPROCESSOR_DEFINITIONS] += " OP_SQLITE_USE_SQLITE_VEC=1"
     frameworks.push("ios/sqlitevec.xcframework")
+  end
+
+  if use_graphqlite then
+    log_message.call("[OP-SQLITE] using GraphQLite 🕸️")
+    xcconfig[:GCC_PREPROCESSOR_DEFINITIONS] += " OP_SQLITE_USE_GRAPHQLITE=1"
+    frameworks.push("ios/graphqlite.xcframework")
   end
 
   if use_libsql then

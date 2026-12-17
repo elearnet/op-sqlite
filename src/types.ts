@@ -65,6 +65,12 @@ export interface OpenOptions {
    * opening databases will throw.
    */
   readOnly?: boolean;
+  /**
+   * When set to true, loads the bundled GraphQLite extension on this connection
+   * immediately after opening. Requires `"graphqlite": true` in package.json.
+   * Note: GraphQLite initializes its graph tables and sets PRAGMA user_version = 1.
+   */
+  graphqlite?: boolean;
 }
 
 /**
@@ -192,6 +198,7 @@ export type _InternalDB = {
   rollbackHook: (callback?: (() => void) | null) => void;
   prepareStatement: (query: string) => PreparedStatement;
   loadExtension: (path: string, entryPoint?: string) => void;
+  loadGraphqlite: () => void;
   executeRaw: (query: string, params?: Scalar[]) => Promise<RawQueryResult>;
   executeRawSync: (query: string, params?: Scalar[]) => RawQueryResult;
   getDbPath: (location?: string) => string;
@@ -330,6 +337,12 @@ export type DB = {
    */
   loadExtension: (path: string, entryPoint?: string) => void;
   /**
+   * Loads the bundled GraphQLite extension on this connection.
+   * Requires `"graphqlite": true` in package.json.
+   * Note: GraphQLite initializes its graph tables and sets PRAGMA user_version = 1.
+   */
+  loadGraphqlite: () => void;
+  /**
    * Same as `execute` except the rows are returned in arrays with just the values and not the keys.
    * The result includes `rawRows` plus `columnNames` so callers can map them when needed.
    */
@@ -388,5 +401,6 @@ export type OPSQLiteProxy = {
   isSQLCipher: () => boolean;
   isLibsql: () => boolean;
   isTurso: () => boolean;
+  isGraphqlite: () => boolean;
   isIOSEmbedded: () => boolean;
 };

@@ -23,6 +23,7 @@ namespace react = facebook::react;
 
 std::string _base_path;
 std::string _sqlite_vec_path;
+std::string _graphqlite_path;
 std::shared_ptr<react::CallInvoker> invoker;
 std::shared_ptr<std::atomic<bool>> generation_alive;
 
@@ -45,10 +46,13 @@ void invalidate(const std::shared_ptr<std::atomic<bool>> &generation_alive) {
 
 std::shared_ptr<std::atomic<bool>>
 install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
-        const char *base_path, const char *sqlite_vec_path) {
+        const char *base_path, const char *sqlite_vec_path,
+        const char *graphqlite_path) {
 
   _base_path = std::string(base_path);
   _sqlite_vec_path = std::string(sqlite_vec_path);
+  _graphqlite_path =
+      graphqlite_path != nullptr ? std::string(graphqlite_path) : "";
   opsqlite::invoker = invoker;
 
   // Also returned to the caller: DBs opened by this generation shadow-copy
@@ -134,6 +138,14 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
 
   auto is_turso = HFN(=) {
 #ifdef OP_SQLITE_USE_TURSO
+    return true;
+#else
+    return false;
+#endif
+  });
+
+  auto is_graphqlite = HFN(=) {
+#ifdef OP_SQLITE_USE_GRAPHQLITE
     return true;
 #else
     return false;
@@ -232,6 +244,7 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
   module.setProperty(rt, "isSQLCipher", std::move(is_sqlcipher));
   module.setProperty(rt, "isLibsql", std::move(is_libsql));
   module.setProperty(rt, "isTurso", std::move(is_turso));
+  module.setProperty(rt, "isGraphqlite", std::move(is_graphqlite));
   module.setProperty(rt, "isIOSEmbedded", std::move(is_ios_embedded));
 #if defined(OP_SQLITE_USE_LIBSQL) || defined(OP_SQLITE_USE_TURSO)
   module.setProperty(rt, "openRemote", std::move(open_remote));

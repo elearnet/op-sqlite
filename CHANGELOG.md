@@ -1,5 +1,13 @@
 # Change Log - @op-engineering/op-sqlite (Fork Fixes)
 
+## 2026-12-17: Integrate `colliery-io/graphqlite` (`v1.0.0`, Opt-In)
+
+- **Extension Packaging**: Added [scripts/build-graphqlite.sh](scripts/build-graphqlite.sh) using Bison `3.8.2` + Flex `2.6.4` to pre-compile `colliery-io/graphqlite` `v1.0.0` (77 C translation units compiled with `-DGRAPHQLITE_EXTENSION`, strictly without `-lsqlite3` or `-undefined dynamic_lookup`) into Apple `arm64`-only `ios/graphqlite.xcframework` (`macos-arm64`, `ios-arm64`, `ios-arm64-simulator`) and Android `android/src/main/libgraphqlite/<abi>/libgraphqlite.so` (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
+- **Opt-In Loading Architecture (Option 2A)**: Because `sqlite3_graphqlite_init()` eagerly initializes graph tables (`nodes`, `edges`, etc.) and writes `PRAGMA user_version = 1`, `opsqlite_open()` is kept unmodified so existing databases are never mutated. Added opt-in loading hooks instead:
+  - **C++ (`cpp/OPSqlite.{hpp,cpp}`, `cpp/OPBridge.{hpp,cpp}`, `cpp/OPDatabase.cpp`)**: `opsqlite::install(..., graphqlite_path)`, `opsqlite::_graphqlite_path`, `opsqlite::opsqlite_load_graphqlite(sqlite3 *db)`, JSI `db.loadGraphqlite()`, and `__OPSQLiteProxy.isGraphqlite()`.
+  - **JS/TS (`src/types.ts`, `src/functions.ts`, `src/functions.web.ts`)**: `OpenOptions.graphqlite?: boolean`, `db.loadGraphqlite()`, and `isGraphqlite()`.
+  - **Apple & Android Build Config (`op-sqlite.podspec`, `ios/OPSQLite.mm`, `android/build.gradle`, `android/CMakeLists.txt`, `android/cpp-adapter.cpp`)**: Enabled via `"graphqlite": true` in root `package.json`'s `"op-sqlite"` block (`OP_SQLITE_USE_GRAPHQLITE=1`).
+
 ## 2026-12-17: Upstream Sync (`c7add8b`, SQLite `3.55.0`) + `sqlite-vec` `v0.1.9`
 
 - **Upstream Baseline**: Synced to `OP-Engineering/op-sqlite` commit `c7add8b` (`SQLite 3.55.0`, TurboModule architecture) via shallow 2-commit snapshot sync (`git fetch --depth 1 upstream main`), preserving clean submodule history.

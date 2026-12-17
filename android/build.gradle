@@ -59,6 +59,7 @@ def performanceMode = false
 def sqliteFlags = ""
 def enableFTS5 = false
 def useSqliteVec = false
+def useGraphqlite = false
 def enableRtree = false
 def tokenizers = []
 
@@ -94,6 +95,7 @@ if(opsqliteConfig) {
   println "[OP-SQLITE] Detected op-sqlite config from package.json at: " + packageJsonFile.absolutePath
   useSQLCipher = !!opsqliteConfig["sqlcipher"]
   useSqliteVec = !!opsqliteConfig["sqliteVec"]
+  useGraphqlite = !!opsqliteConfig["graphqlite"]
   performanceMode = opsqliteConfig["performanceMode"]
   sqliteFlags = opsqliteConfig["sqliteFlags"] ? opsqliteConfig["sqliteFlags"] : ""
   enableFTS5 = !!opsqliteConfig["fts5"]
@@ -105,6 +107,14 @@ if(opsqliteConfig) {
 
 if(useLibsql && useTurso) {
   throw new GradleException("[OP-SQLITE] Error: libsql and turso backends are mutually exclusive.")
+}
+
+if(useGraphqlite && useLibsql) {
+  throw new GradleException("[OP-SQLITE] Error: graphqlite cannot be used with libsql backend.")
+}
+
+if(useGraphqlite && useTurso) {
+  throw new GradleException("[OP-SQLITE] Error: graphqlite cannot be used with turso backend.")
 }
 
 if(useSQLCipher) {
@@ -129,6 +139,10 @@ if(enableRtree) {
 
 if(useSqliteVec) {
   println "[OP-SQLITE] Sqlite-vec enabled"
+}
+
+if(useGraphqlite) {
+  println "[OP-SQLITE] GraphQLite enabled"
 }
 
 if(!tokenizers.isEmpty()) {
@@ -190,6 +204,10 @@ android {
           cFlags += "-DOP_SQLITE_USE_SQLITE_VEC=1"
           cppFlags += "-DOP_SQLITE_USE_SQLITE_VEC=1"
         }
+        if(useGraphqlite) {
+          cFlags += "-DOP_SQLITE_USE_GRAPHQLITE=1"
+          cppFlags += "-DOP_SQLITE_USE_GRAPHQLITE=1"
+        }
 
         // This are zeroes because they will be passed as C flags, so they become falsy
         def sourceFiles = 0
@@ -230,6 +248,7 @@ android {
           "-DUSE_LIBSQL=${useLibsql ? 1 : 0}",
           "-DUSE_TURSO=${useTurso ? 1 : 0}",
           "-DUSE_SQLITE_VEC=${useSqliteVec ? 1 : 0}",
+          "-DUSE_GRAPHQLITE=${useGraphqlite ? 1 : 0}",
           "-DUSER_DEFINED_SOURCE_FILES=${sourceFiles}",
           "-DUSER_DEFINED_TOKENIZERS_HEADER_DIR='${tokenizersHeaderDir}'",
           "-DUSER_DEFINED_TOKENIZERS_HEADER_PATH='${tokenizersHeaderPath}'",
@@ -300,6 +319,9 @@ android {
         }
         if (useSqliteVec) {
           srcDirs += 'src/main/libsqlitevec'
+        }
+        if (useGraphqlite) {
+          srcDirs += 'src/main/libgraphqlite'
         }
       }
     }

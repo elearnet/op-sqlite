@@ -108,9 +108,20 @@ RCT_EXPORT_MODULE()
   NSString *sqlite_vec_path = @"";
 #endif
 
+#ifdef OP_SQLITE_USE_GRAPHQLITE
+  NSString *graphqlite_bundle_path =
+      [[[NSBundle mainBundle] privateFrameworksPath]
+          stringByAppendingPathComponent:@"graphqlite.framework"];
+  NSString *graphqlite_path =
+      [graphqlite_bundle_path stringByAppendingPathComponent:@"graphqlite"];
+#else
+  NSString *graphqlite_path = @"";
+#endif
+
   _generationAlive =
       opsqlite::install(runtime, callInvoker, [documentPath UTF8String],
-                        [sqlite_vec_path UTF8String]);
+                        [sqlite_vec_path UTF8String],
+                        [graphqlite_path UTF8String]);
   return @true;
 }
 

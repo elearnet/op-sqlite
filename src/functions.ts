@@ -82,6 +82,7 @@ function enhanceDB(db: _InternalDB, options: DBParams): DB {
     commitHook: db.commitHook,
     rollbackHook: db.rollbackHook,
     loadExtension: db.loadExtension,
+    loadGraphqlite: db.loadGraphqlite,
     getDbPath: db.getDbPath,
     reactiveExecute: db.reactiveExecute,
     sync: db.sync,
@@ -331,6 +332,14 @@ export const open = (params: OpenOptions): DB => {
   }
 
   const db = OPSQLite.open(params);
+  if (params.graphqlite) {
+    try {
+      db.loadGraphqlite();
+    } catch (e) {
+      db.close();
+      throw e;
+    }
+  }
   const enhancedDb = enhanceDB(db, params);
 
   return enhancedDb;
@@ -381,6 +390,10 @@ export const isLibsql = (): boolean => {
 
 export const isTurso = (): boolean => {
   return OPSQLite.isTurso();
+};
+
+export const isGraphqlite = (): boolean => {
+  return OPSQLite.isGraphqlite();
 };
 
 export const isIOSEmbedded = (): boolean => {

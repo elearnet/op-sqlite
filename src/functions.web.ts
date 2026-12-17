@@ -330,6 +330,9 @@ function enhanceWebDb(db: _InternalDB, options: { name?: string; location?: stri
       };
     },
     loadExtension: unsupported("loadExtension"),
+    loadGraphqlite: () => {
+      throw new Error("[op-sqlite] loadGraphqlite() is not supported on web.");
+    },
     executeRaw: db.executeRaw,
     executeRawSync: unsupported("executeRawSync"),
     getDbPath: unsupported("getDbPath"),
@@ -415,6 +418,9 @@ async function createWebDb(params: OpenOptions): Promise<_InternalDB> {
     },
     loadExtension: () => {
       throw new Error("[op-sqlite] loadExtension() is not supported on web.");
+    },
+    loadGraphqlite: () => {
+      throw new Error("[op-sqlite] loadGraphqlite() is not supported on web.");
     },
     executeRaw: async (query: string, bind?: Scalar[]): Promise<RawQueryResult> => {
       ensureSingleStatement(query);
@@ -509,6 +515,10 @@ export const isLibsql = (): boolean => {
 };
 
 export const isTurso = (): boolean => {
+  return false;
+};
+
+export const isGraphqlite = (): boolean => {
   return false;
 };
 
