@@ -469,6 +469,9 @@ async function createWebDb(params: OpenOptions): Promise<_InternalDB> {
  * Web is async-only: use openAsync() and async methods like execute().
  */
 export const openAsync = async (params: OpenOptions): Promise<DB> => {
+  if (params.graphqlite) {
+    throw new Error("[op-sqlite] graphqlite is not supported on web.");
+  }
   const db = await createWebDb(params);
   return enhanceWebDb(db, params);
 };

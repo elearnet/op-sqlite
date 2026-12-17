@@ -760,8 +760,12 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
     throw std::runtime_error(
         "[op-sqlite] graphqlite is not supported with libsql or turso backends");
 #else
+    if (graphqlite_loaded) {
+      return {};
+    }
     try {
       opsqlite_load_graphqlite(db);
+      graphqlite_loaded = true;
     } catch (const SQLiteError &e) {
       throw_js_error(rt, e);
     }

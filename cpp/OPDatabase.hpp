@@ -121,6 +121,7 @@ private:
   std::vector<PendingReactiveInvocation> pending_reactive_invocations;
   bool is_update_hook_registered = false;
   bool invalidated = false;
+  bool graphqlite_loaded = false;
 #ifdef OP_SQLITE_USE_LIBSQL
   DB db;
 #else

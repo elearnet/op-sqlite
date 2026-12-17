@@ -8,6 +8,7 @@ export type {
 	DB,
 	DBParams,
 	FileLoadResult,
+	OpenOptions,
 	OPSQLiteProxy,
 	PreparedStatement,
 	QueryResult,

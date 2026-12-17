@@ -7,6 +7,7 @@
   - **C++ (`cpp/OPSqlite.{hpp,cpp}`, `cpp/OPBridge.{hpp,cpp}`, `cpp/OPDatabase.cpp`)**: `opsqlite::install(..., graphqlite_path)`, `opsqlite::_graphqlite_path`, `opsqlite::opsqlite_load_graphqlite(sqlite3 *db)`, JSI `db.loadGraphqlite()`, and `__OPSQLiteProxy.isGraphqlite()`.
   - **JS/TS (`src/types.ts`, `src/functions.ts`, `src/functions.web.ts`)**: `OpenOptions.graphqlite?: boolean`, `db.loadGraphqlite()`, and `isGraphqlite()`.
   - **Apple & Android Build Config (`op-sqlite.podspec`, `ios/OPSQLite.mm`, `android/build.gradle`, `android/CMakeLists.txt`, `android/cpp-adapter.cpp`)**: Enabled via `"graphqlite": true` in root `package.json`'s `"op-sqlite"` block (`OP_SQLITE_USE_GRAPHQLITE=1`).
+- **Review Hardening**: Fixed Android `sqlite-vec` `v0.1.9` binary placement (`android/src/main/libsqlitevec/` + `scripts/build-sqlite-vec.sh`), made `db.loadGraphqlite()` idempotent per connection, guarded web `openAsync({ graphqlite: true })` to fail fast, and exported `OpenOptions` from `src/index.ts` and `src/index.web.ts`.
 
 ## 2026-12-17: Upstream Sync (`c7add8b`, SQLite `3.55.0`) + `sqlite-vec` `v0.1.9`
 

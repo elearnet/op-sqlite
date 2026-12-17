@@ -147,7 +147,8 @@ function download_sqlite_vec_android() {
   if [ ! -f sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz ]; then
     curl -fL -o sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz $download_url
     tar -xvf sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz
-    mv vec0.so ../android/src/main/jniLibs/$abi/libsqlite_vec.so
+    mkdir -p ../android/src/main/libsqlitevec/$abi
+    mv vec0.so ../android/src/main/libsqlitevec/$abi/libsqlite_vec.so
     rm sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz
   fi
 }
