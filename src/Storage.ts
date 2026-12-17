@@ -1,4 +1,4 @@
-import { isTurso, open } from './functions.js';
+import { isTurso, open } from './functions';
 import type { DB } from './types';
 
 type StorageOptions = {

@@ -8,7 +8,7 @@
   - Multi-window `CallInvoker` & liveness isolation (`cpp/OPMacros.hpp`, `cpp/OPUtils.{hpp,cpp}`, `cpp/OPDatabase.{hpp,cpp}`, `cpp/OPSqlite.cpp`, `cpp/OPPreparedStatementHostObject.cpp`) — explicit capture per database, zero reads from `opsqlite::invoker` / `opsqlite::generation_alive` globals inside `promisify()` or `OPDatabase`.
   - Direct framework binary path resolution for macOS versioned `sqlitevec.framework` (`ios/OPSQLite.mm`).
   - Exported transitive public headers required by external C++ consumers (`op-sqlite.podspec`: `OPDumbHostObject.hpp`, `OPSmartHostObject.hpp`, `OPTypes.hpp`, `OPUtils.hpp`, `OPWorkerThread.hpp`).
-  - Updated `scripts/build-sqlite-vec.sh` to use `curl -fL -o`, preserved monorepo `package.json` (`catalog:current`, `workspaces: ["example"]`, `prepare: "bob build"`, `typecheck: "tsc -p tsconfig.build.json --noEmit"`) + `codegenConfig.ios.modulesProvider`, added explicit `.js` ESM imports in `src/index.ts` and `src/Storage.ts` for Re.Pack/Webpack compatibility, normalized `.yarnrc.yml` -> `.yarnrc.yml.bak` & removed standalone `yarn.lock` for monorepo workspace resolution, added `/yarn.lock.bak` to `.gitignore`, and removed colliding `ios/OnLoad.mm`.
+  - Updated `scripts/build-sqlite-vec.sh` to use `curl -fL -o`, preserved monorepo `package.json` (`catalog:current`, `workspaces: ["example"]`, `prepare: "bob build"`, `typecheck: "tsc -p tsconfig.build.json --noEmit"`) + `codegenConfig.ios.modulesProvider`, normalized `.yarnrc.yml` -> `.yarnrc.yml.bak` & removed standalone `yarn.lock` for monorepo workspace resolution, added `/yarn.lock.bak` to `.gitignore`, and removed colliding `ios/OnLoad.mm`.
 
 ---
 
