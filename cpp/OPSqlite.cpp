@@ -59,7 +59,7 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
   auto local_generation_alive = std::make_shared<std::atomic<bool>>(true);
   opsqlite::generation_alive = local_generation_alive;
 
-  auto open = HFN0 {
+  auto open = HFN2(invoker, local_generation_alive) {
     jsi::Object options = args[0].asObject(rt);
     std::string name = options.getProperty(rt, "name").asString(rt).utf8(rt);
     std::string path = std::string(_base_path);
@@ -98,7 +98,8 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
     jsi::Object js_db(rt);
     try {
       std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
-          rt, js_db, path, name, path, readOnly, failOnCreate, encryption_key);
+          rt, js_db, path, name, path, readOnly, failOnCreate, encryption_key,
+          invoker, local_generation_alive);
       js_db.setNativeState(rt, db);
     } catch (const SQLiteError &e) {
       throw_js_error(rt, e);
@@ -140,7 +141,7 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
   });
 
 #if defined(OP_SQLITE_USE_LIBSQL) || defined(OP_SQLITE_USE_TURSO)
-  auto open_remote = HFN(=) {
+  auto open_remote = HFN2(invoker, local_generation_alive) {
     jsi::Object options = args[0].asObject(rt);
 
     std::string url = options.getProperty(rt, "url").asString(rt).utf8(rt);
@@ -150,19 +151,19 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
 
     jsi::Object js_db(rt);
 #ifdef OP_SQLITE_USE_LIBSQL
-    std::shared_ptr<OPDatabase> db =
-        std::make_shared<OPDatabase>(rt, js_db, url, auth_token);
+    std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
+        rt, js_db, url, auth_token, invoker, local_generation_alive);
 #else
     std::string path = std::string(_base_path);
-    std::shared_ptr<OPDatabase> db =
-        std::make_shared<OPDatabase>(rt, js_db, url, auth_token, path);
+    std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
+        rt, js_db, url, auth_token, path, invoker, local_generation_alive);
 #endif
 
     js_db.setNativeState(rt, db);
     return js_db;
   });
 
-  auto open_sync = HFN(=) {
+  auto open_sync = HFN2(invoker, local_generation_alive) {
     jsi::Object options = args[0].asObject(rt);
     std::string name = options.getProperty(rt, "name").asString(rt).utf8(rt);
     std::string path = std::string(_base_path);
@@ -211,13 +212,14 @@ install(jsi::Runtime &rt, const std::shared_ptr<react::CallInvoker> &invoker,
 #ifdef OP_SQLITE_USE_LIBSQL
     std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
         rt, js_db, name, path, url, auth_token, sync_interval, offline,
-        encryption_key, remote_encryption_key);
+        encryption_key, remote_encryption_key, invoker, local_generation_alive);
 #else
     (void)sync_interval;
     (void)offline;
 
     std::shared_ptr<OPDatabase> db = std::make_shared<OPDatabase>(
-        rt, js_db, name, path, url, auth_token, remote_encryption_key);
+        rt, js_db, name, path, url, auth_token, remote_encryption_key, invoker,
+        local_generation_alive);
 #endif
 
     js_db.setNativeState(rt, db);

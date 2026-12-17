@@ -5,7 +5,7 @@ SQLITEVEC_VERSION=$1
 echo "SQLITEVEC_VERSION: $SQLITEVEC_VERSION"
 
 if [ ! -d sqlite-vec-$SQLITEVEC_VERSION ]; then
-  wget -O sqlite-vec.tar.gz "https://github.com/asg017/sqlite-vec/archive/refs/tags/v$SQLITEVEC_VERSION.tar.gz"
+  curl -fL -o sqlite-vec.tar.gz "https://github.com/asg017/sqlite-vec/archive/refs/tags/v$SQLITEVEC_VERSION.tar.gz"
   tar -xvf sqlite-vec.tar.gz
   rm sqlite-vec.tar.gz
 
@@ -145,7 +145,7 @@ function download_sqlite_vec_android() {
   local arch=$2
   local download_url="https://github.com/asg017/sqlite-vec/releases/download/v$SQLITEVEC_VERSION/sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz"
   if [ ! -f sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz ]; then
-    wget -O sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz $download_url
+    curl -fL -o sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz $download_url
     tar -xvf sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz
     mv vec0.so ../android/src/main/jniLibs/$abi/libsqlite_vec.so
     rm sqlite-vec-$SQLITEVEC_VERSION-loadable-android-$arch.tar.gz

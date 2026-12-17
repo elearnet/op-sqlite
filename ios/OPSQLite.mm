@@ -102,10 +102,8 @@ RCT_EXPORT_MODULE()
   NSString *sqlitevec_bundle_path =
       [[[NSBundle mainBundle] privateFrameworksPath]
           stringByAppendingPathComponent:@"sqlitevec.framework"];
-  NSBundle *libsqlitevec_bundle =
-      [NSBundle bundleWithPath:sqlitevec_bundle_path];
-  NSString *sqlite_vec_path = [libsqlitevec_bundle pathForResource:@"sqlitevec"
-                                                            ofType:@""];
+  NSString *sqlite_vec_path =
+      [sqlitevec_bundle_path stringByAppendingPathComponent:@"sqlitevec"];
 #else
   NSString *sqlite_vec_path = @"";
 #endif

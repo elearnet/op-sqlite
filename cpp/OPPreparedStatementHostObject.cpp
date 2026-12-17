@@ -33,7 +33,10 @@ jsi::Value PreparedStatementHostObject::get(jsi::Runtime &rt,
 
   if (name == "bind") {
     return HFN(this) {
-      throw_if_closed("bind");
+      auto database = _database.lock();
+      if (database == nullptr || database->is_closed()) {
+        throw std::runtime_error(database_closed_message("bind"));
+      }
 
       if (_stmt == nullptr) {
         throw std::runtime_error("statement has been freed");
@@ -43,7 +46,8 @@ jsi::Value PreparedStatementHostObject::get(jsi::Runtime &rt,
       std::vector<JSVariant> params = to_variant_vec(rt, js_params);
 
       return promisify(
-          rt, "bind", _worker_thread,
+          rt, "bind", _worker_thread, database->get_invoker(),
+          database->get_alive(),
           [this, params]() {
 #ifdef OP_SQLITE_USE_LIBSQL
             opsqlite_libsql_bind_statement(_stmt, &params);
@@ -85,14 +89,18 @@ jsi::Value PreparedStatementHostObject::get(jsi::Runtime &rt,
 
   if (name == "execute") {
     return HFN(this) {
-      throw_if_closed("execute");
+      auto database = _database.lock();
+      if (database == nullptr || database->is_closed()) {
+        throw std::runtime_error(database_closed_message("execute"));
+      }
 
       if (_stmt == nullptr) {
         throw std::runtime_error("statement has been freed");
       }
 
       return promisify(
-          rt, "execute", _worker_thread,
+          rt, "execute", _worker_thread, database->get_invoker(),
+          database->get_alive(),
           [this]() {
             std::vector<DumbHostObject> results;
             auto metadata = std::make_shared<std::vector<SmartHostObject>>();

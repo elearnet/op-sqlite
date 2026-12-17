@@ -108,3 +108,4 @@ Package.resolved
 # Device logs written by scripts/test-ios.sh and scripts/test-android.sh
 example/ios-sim-log.txt
 example/android-logcat.txt
+/yarn.lock.bak

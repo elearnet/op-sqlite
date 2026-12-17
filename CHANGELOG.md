@@ -1,5 +1,17 @@
 # Change Log - @op-engineering/op-sqlite (Fork Fixes)
 
+## 2026-12-17: Upstream Sync (`c7add8b`, SQLite `3.55.0`) + `sqlite-vec` `v0.1.9`
+
+- **Upstream Baseline**: Synced to `OP-Engineering/op-sqlite` commit `c7add8b` (`SQLite 3.55.0`, TurboModule architecture) via shallow 2-commit snapshot sync (`git fetch --depth 1 upstream main`), preserving clean submodule history.
+- **`sqlite-vec` Upgraded to `v0.1.9`**: Rebuilt iOS (`ios-arm64`, `ios-arm64_x86_64-simulator`) and tvOS (`tvos-arm64`, `tvos-arm64_x86_64-simulator`) slices from `asg017/sqlite-vec` `v0.1.9`, updated Android `jniLibs` (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`), and retained the `v0.1.9` `macos` slice in `ios/sqlitevec.xcframework`.
+- **Re-Applied Fork Patchset**:
+  - Multi-window `CallInvoker` & liveness isolation (`cpp/OPMacros.hpp`, `cpp/OPUtils.{hpp,cpp}`, `cpp/OPDatabase.{hpp,cpp}`, `cpp/OPSqlite.cpp`, `cpp/OPPreparedStatementHostObject.cpp`) — explicit capture per database, zero reads from `opsqlite::invoker` / `opsqlite::generation_alive` globals inside `promisify()` or `OPDatabase`.
+  - Direct framework binary path resolution for macOS versioned `sqlitevec.framework` (`ios/OPSQLite.mm`).
+  - Exported transitive public headers required by external C++ consumers (`op-sqlite.podspec`: `OPDumbHostObject.hpp`, `OPSmartHostObject.hpp`, `OPTypes.hpp`, `OPUtils.hpp`, `OPWorkerThread.hpp`).
+  - Updated `scripts/build-sqlite-vec.sh` to use `curl -fL -o`, preserved monorepo `package.json` (`catalog:current`, `workspaces: ["example"]`, `prepare: "bob build"`, `typecheck: "tsc -p tsconfig.build.json --noEmit"`) + `codegenConfig.ios.modulesProvider`, added explicit `.js` ESM imports in `src/index.ts` and `src/Storage.ts` for Re.Pack/Webpack compatibility, normalized `.yarnrc.yml` -> `.yarnrc.yml.bak` & removed standalone `yarn.lock` for monorepo workspace resolution, added `/yarn.lock.bak` to `.gitignore`, and removed colliding `ios/OnLoad.mm`.
+
+---
+
 ## Multi-Window / Multi-Instance Architecture Fix (macOS & Multi-Runtime Environments)
 
 ### 1. Bug Description, Root Cause & Solution

@@ -44,14 +44,10 @@
   "scripts": {
     "test:node": "yarn workspace node test",
     "example": "yarn workspace op_sqlite_example",
-    "typecheck": "tsc",
-    "prepare": "bob build && yarn build:node",
-    "build:node": "yarn workspace node build",
-    "build:turso": "./scripts/build-turso-binaries.sh",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "prepare": "bob build",
     "pods": "cd example && yarn pods",
-    "clang-format-check": "clang-format -i cpp/*.cpp cpp/*.h",
-    "lint": "oxlint",
-    "format": "oxfmt ."
+    "clang-format-check": "clang-format -i cpp/*.cpp cpp/*.h"
   },
   "keywords": [
     "react-native",
@@ -75,20 +71,11 @@
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
-    "@sqlite.org/sqlite-wasm": "^3.51.2-build8",
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^26.5.1",
-    "better-sqlite3": "^12.5.0",
-    "clang-format": "^1.8.0",
-    "jest": "^29.5.0",
-    "oxfmt": "^0.68.0",
-    "oxlint": "^1.83.0",
-    "oxlint-tsgolint": "^7.0.2001",
-    "react": "19.3.0",
-    "react-native": "0.89.0",
-    "react-native-builder-bob": "^0.44.1",
-    "typescript": "^7.0.2"
+    "clang-format": "catalog:current",
+    "react": "catalog:current",
+    "react-native": "catalog:current",
+    "react-native-builder-bob": "catalog:current",
+    "typescript": "catalog:current"
   },
   "peerDependencies": {
     "@sqlite.org/sqlite-wasm": "*",
@@ -101,8 +88,7 @@
     }
   },
   "workspaces": [
-    "example",
-    "node"
+    "example"
   ],
   "prettier": {
     "quoteProps": "consistent",
@@ -150,5 +136,5 @@
     "type": "turbo-module",
     "version": "0.52.1"
   },
-  "packageManager": "yarn@4.18.0"
+  "packageManager": "yarn@4.11.0"
 }

@@ -425,24 +425,20 @@ std::string database_closed_message(const char *function_name) {
 jsi::Value
 promisify(jsi::Runtime &rt, const char *function_name,
           std::shared_ptr<WorkerThread> worker_thread,
+          std::shared_ptr<react::CallInvoker> invoker,
+          std::shared_ptr<std::atomic<bool>> alive,
           std::function<std::any()> lambda,
           std::function<jsi::Value(jsi::Runtime &rt, std::any result)>
               resolve_callback) {
   auto promise_constructor = rt.global().getPropertyAsFunction(rt, "Promise");
 
-  auto executor = HFN4(lambda = std::move(lambda),
+  auto executor = HFN6(lambda = std::move(lambda),
                        resolve_callback = std::move(resolve_callback),
-                       worker_thread, function_name) {
+                       worker_thread, function_name,
+                       invoker = std::move(invoker),
+                       alive = std::move(alive)) {
     auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
     auto reject = std::make_shared<jsi::Value>(rt, args[1]);
-
-    // Bind this generation's invoker and liveness flag here, on the JS thread,
-    // while the promise is being constructed. Reading the process globals from
-    // the worker instead lets a task queued by a torn-down runtime post into
-    // the runtime that replaced it, and then call asFunction() on a jsi::Value
-    // that belongs to the dead one.
-    auto invoker = opsqlite::invoker;
-    auto alive = opsqlite::generation_alive;
 
     auto task = [lambda = lambda, resolve_callback = resolve_callback,
                  resolve = std::move(resolve), reject = std::move(reject),

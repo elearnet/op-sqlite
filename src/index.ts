@@ -1,7 +1,7 @@
 import { NativeModules } from "react-native";
 
-export * from "./functions";
-export { Storage } from "./Storage";
+export * from "./functions.js";
+export { Storage } from "./Storage.js";
 export type {
 	_InternalDB,
 	_PendingTransaction,

@@ -122,6 +122,8 @@ std::string database_closed_message(const char *function_name);
 jsi::Value
 promisify(jsi::Runtime &rt, const char *function_name,
           std::shared_ptr<WorkerThread> worker_thread,
+          std::shared_ptr<react::CallInvoker> invoker,
+          std::shared_ptr<std::atomic<bool>> alive,
           std::function<std::any()> lambda,
           std::function<jsi::Value(jsi::Runtime &rt, std::any result)>
               resolve_callback);

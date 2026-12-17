@@ -203,8 +203,10 @@ void OPDatabase::release_hooks() {
 #ifdef OP_SQLITE_USE_LIBSQL
 // Remote connection constructor
 OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
-                       std::string &url, std::string &auth_token)
-    : db_name(url) {
+                       std::string &url, std::string &auth_token,
+                       std::shared_ptr<react::CallInvoker> invoker,
+                       std::shared_ptr<std::atomic<bool>> alive)
+    : invoker(std::move(invoker)), alive(std::move(alive)), db_name(url) {
   worker_thread = std::make_shared<WorkerThread>();
   db = opsqlite_libsql_open_remote(url, auth_token);
 
@@ -217,8 +219,11 @@ OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
                        std::string &url, std::string &auth_token,
                        int sync_interval, bool offline,
                        std::string &encryption_key,
-                       std::string &remote_encryption_key)
-    : base_path(path), db_name(db_name), delete_db_name(db_name) {
+                       std::string &remote_encryption_key,
+                       std::shared_ptr<react::CallInvoker> invoker,
+                       std::shared_ptr<std::atomic<bool>> alive)
+    : base_path(path), invoker(std::move(invoker)), alive(std::move(alive)),
+      db_name(db_name), delete_db_name(db_name) {
 
   worker_thread = std::make_shared<WorkerThread>();
 
@@ -233,8 +238,11 @@ OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
 // Remote connection constructor
 OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
                        std::string &url, std::string &auth_token,
-                       std::string &base_path)
-    : base_path(base_path), db_name(url),
+                       std::string &base_path,
+                       std::shared_ptr<react::CallInvoker> invoker,
+                       std::shared_ptr<std::atomic<bool>> alive)
+    : base_path(base_path), invoker(std::move(invoker)),
+      alive(std::move(alive)), db_name(url),
       delete_db_name(turso_remote_db_name(url)) {
   worker_thread = std::make_shared<WorkerThread>();
   db = opsqlite_open_remote(url, auth_token, base_path);
@@ -246,8 +254,11 @@ OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
 OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
                        std::string &db_name, std::string &path,
                        std::string &url, std::string &auth_token,
-                       std::string &remote_encryption_key)
-    : base_path(path), db_name(db_name), delete_db_name(db_name) {
+                       std::string &remote_encryption_key,
+                       std::shared_ptr<react::CallInvoker> invoker,
+                       std::shared_ptr<std::atomic<bool>> alive)
+    : base_path(path), invoker(std::move(invoker)), alive(std::move(alive)),
+      db_name(db_name), delete_db_name(db_name) {
 
   worker_thread = std::make_shared<WorkerThread>();
 
@@ -262,8 +273,11 @@ OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
 OPDatabase::OPDatabase(jsi::Runtime &rt, jsi::Object &js_object,
                        std::string &base_path, std::string &db_name,
                        std::string &path, bool readOnly, bool failOnCreate,
-                       std::string &encryption_key)
-    : base_path(base_path), db_name(db_name), delete_db_name(db_name) {
+                       std::string &encryption_key,
+                       std::shared_ptr<react::CallInvoker> invoker,
+                       std::shared_ptr<std::atomic<bool>> alive)
+    : base_path(base_path), invoker(std::move(invoker)),
+      alive(std::move(alive)), db_name(db_name), delete_db_name(db_name) {
   worker_thread = std::make_shared<WorkerThread>();
 
 #ifdef OP_SQLITE_USE_SQLCIPHER
@@ -450,7 +464,7 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
                                               : std::vector<JSVariant>();
 
     return promisify(
-        rt, "executeRaw", worker_thread,
+        rt, "executeRaw", worker_thread, invoker, alive,
         [this, query, params]() {
           std::vector<std::vector<JSVariant>> results;
 #ifdef OP_SQLITE_USE_LIBSQL
@@ -525,7 +539,7 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
                                         : std::vector<JSVariant>();
 
     return promisify(
-        rt, "execute", worker_thread,
+        rt, "execute", worker_thread, invoker, alive,
         [this, query, params]() {
 #ifdef OP_SQLITE_USE_LIBSQL
           auto status = opsqlite_libsql_execute(db, query, &params);
@@ -549,7 +563,7 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
                                         : std::vector<JSVariant>();
 
     return promisify(
-        rt, "executeWithHostObjects", worker_thread,
+        rt, "executeWithHostObjects", worker_thread, invoker, alive,
         [this, query, params]() {
           std::vector<DumbHostObject> results;
           std::shared_ptr<std::vector<SmartHostObject>> metadata =
@@ -597,7 +611,7 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
     to_batch_arguments(rt, batchParams, &commands);
 
     return promisify(
-        rt, "executeBatch", worker_thread,
+        rt, "executeBatch", worker_thread, invoker, alive,
         [this, commands]() {
 #ifdef OP_SQLITE_USE_LIBSQL
           auto batchResult = opsqlite_libsql_execute_batch(db, &commands);
@@ -658,7 +672,7 @@ void OPDatabase::create_jsi_functions(jsi::Runtime &rt,
     const std::string sqlFileName = args[0].asString(rt).utf8(rt);
 
     return promisify(
-        rt, "loadFile", worker_thread,
+        rt, "loadFile", worker_thread, invoker, alive,
         [this, sqlFileName]() { return import_sql_file(db, sqlFileName); },
         [](jsi::Runtime &rt, std::any prev) {
           auto result = std::any_cast<BatchResult>(std::move(prev));
